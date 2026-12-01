@@ -39,5 +39,9 @@
       "acik_son": "2026-12-01T04:10:00+03:00",
       "olcumsuz_kapat": 3
     }
+  },
+  "hepsi_dolu_karti": {
+    "_aciklama": "Butun hesaplar dolunca havuz bu nobet isine tek soru karti acar. Istek calismanin kendi ajan anahtariyla gider. Isaret durum/hepsi-dolu.bildirildi dosyasidir. Bu saat gecmeden ikinci kart acilmaz (AJA-4267 bolum 7, AJA-4526).",
+    "nobet_isi": "AJA-4264"
   }
 }

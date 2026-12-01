@@ -1110,3 +1110,159 @@ class EnErkenAcilis(PoolFixture):
         res = self.results(p.stdout)
         self.assertEqual(res, [{"type": "result", "subtype": "success", "is_error": True,
                                 "result": "Invalid API key · Please run /login"}])
+
+
+class SahtePaperclip:
+    """Small HTTP server that records every request (no real Paperclip is used)."""
+
+    def __init__(self, kod=200):
+        import http.server
+        import threading
+        self.istekler = []
+        dis = self
+
+        class Isleyici(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                uzunluk = int(self.headers.get("Content-Length") or 0)
+                govde = self.rfile.read(uzunluk).decode()
+                dis.istekler.append({"yol": self.path, "basliklar": dict(self.headers), "govde": json.loads(govde)})
+                self.send_response(dis.kod)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"id": "sahte-kart", "status": "pending"}')
+
+            def log_message(self, *a):
+                pass
+
+        self.kod = kod
+        self.sunucu = http.server.HTTPServer(("127.0.0.1", 0), Isleyici)
+        self.adres = "http://127.0.0.1:%d" % self.sunucu.server_address[1]
+        self.is_parcacigi = threading.Thread(target=self.sunucu.serve_forever, daemon=True)
+        self.is_parcacigi.start()
+
+    def kapat(self):
+        self.sunucu.shutdown()
+        self.sunucu.server_close()
+
+
+class HepsiDoluKarti(PoolFixture):
+    """All accounts full: the pool opens one question card on the watch task (AJA-4526, design AJA-4267 section 7, pool test 12)."""
+
+    ANAHTAR = "sahte-ajan-anahtari-4526-gizli"
+    ISARET = "hepsi-dolu.bildirildi"
+
+    def setUp(self):
+        super().setUp()
+        self.pc = SahtePaperclip()
+        self.addCleanup(self.pc.kapat)
+
+    def config(self, is_kimligi="AJA-4264"):
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            cfg = json.load(fh)
+        if is_kimligi is None:
+            cfg.pop("hepsi_dolu_karti", None)
+        else:
+            cfg["hepsi_dolu_karti"] = {"nobet_isi": is_kimligi}
+        yol = os.path.join(self.root, "sinirlar-kart.json")
+        with open(yol, "w") as fh:
+            json.dump(cfg, fh)
+        return yol
+
+    def run_full(self, adres=None, is_kimligi="AJA-4264", extra=None):
+        for n in ("02", "03", "04"):
+            if self.marker(n + ".dolu") is None:
+                self.mark(n, 3 * 3600)
+        ek = {"CLAUDE_HAVUZ_SINIRLAR": self.config(is_kimligi), "CLAUDE_HAVUZ_GEMINI": "0",
+              "PAPERCLIP_API_URL": adres or self.pc.adres, "PAPERCLIP_API_KEY": self.ANAHTAR,
+              "PAPERCLIP_RUN_ID": "sahte-calisma", "PAPERCLIP_AGENT_ID": "sahte-ajan"}
+        ek.update(extra or {})
+        return self.run_pool("--print", "--output-format", "stream-json", "--model", "claude-fable-5-2",
+                             "--", "x", extra=ek)
+
+    def log_metni(self):
+        yol = os.path.join(self.dir, "havuz.log")
+        if not os.path.exists(yol):
+            return ""
+        with open(yol) as fh:
+            return fh.read()
+
+    def test_repo_limits_file_names_the_watch_task(self):
+        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
+            cfg = json.load(fh)
+        self.assertRegex(cfg["hepsi_dolu_karti"]["nobet_isi"], r"^[A-Z]+-\d+$")
+
+    def test_12_all_full_opens_one_card_and_second_run_does_not(self):
+        p1 = self.run_full()
+        self.assertEqual(p1.returncode, 1)
+        self.assertEqual(len(self.pc.istekler), 1, self.log_metni())
+        istek = self.pc.istekler[0]
+        self.assertEqual(istek["yol"], "/api/issues/AJA-4264/interactions")
+        self.assertEqual(istek["basliklar"].get("Authorization"), "Bearer " + self.ANAHTAR)
+        self.assertEqual(istek["basliklar"].get("X-Paperclip-Run-Id"), "sahte-calisma")
+        govde = istek["govde"]
+        self.assertEqual(govde["kind"], "ask_user_questions")
+        self.assertEqual(govde["resolverPolicy"], "human_only")
+        sorular = govde["payload"]["questionSet"]["questions"]
+        self.assertEqual(len(sorular), 1)
+        isaret = self.marker(self.ISARET)
+        self.assertIsNotNone(isaret, "the pool writes durum/hepsi-dolu.bildirildi")
+        en_erken = min(self.marker(n + ".dolu") for n in ("02", "03", "04"))
+        self.assertLess(abs(isaret - en_erken), 5)
+        acilis = datetime.fromtimestamp(isaret, ZoneInfo(TZ))
+        self.assertIn(acilis.strftime("%H:%M"), sorular[0]["prompt"])
+        self.assertIn(str(acilis.year), sorular[0]["prompt"])
+        self.assertIn(str(isaret), govde["idempotencyKey"])
+
+        p2 = self.run_full()
+        self.assertEqual(p2.returncode, 1)
+        self.assertEqual(len(self.pc.istekler), 1, "the second run must not open a second card")
+        self.assertEqual(p2.stdout, p1.stdout)
+
+    def test_12b_card_opens_again_after_the_marked_time(self):
+        with open(os.path.join(self.dir, "durum", self.ISARET), "w") as fh:
+            fh.write(str(int(time.time()) - 60))
+        self.run_full()
+        self.assertEqual(len(self.pc.istekler), 1)
+        self.assertGreater(self.marker(self.ISARET), time.time())
+
+    def test_12c_failed_request_only_logs_and_run_is_unchanged(self):
+        referans = self.run_full(is_kimligi=None)
+        self.assertEqual(self.pc.istekler, [])
+        self.pc.kod = 500
+        p = self.run_full()
+        self.assertEqual(len(self.pc.istekler), 1)
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (referans.returncode, referans.stdout, referans.stderr))
+        self.assertIsNone(self.marker(self.ISARET))
+        self.assertIn("HEPSI DOLU KART HATASI", self.log_metni())
+
+    def test_12d_unreachable_paperclip_does_not_change_the_run(self):
+        referans = self.run_full(is_kimligi=None)
+        p = self.run_full(adres="http://127.0.0.1:9")
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (referans.returncode, referans.stdout, referans.stderr))
+        self.assertIsNone(self.marker(self.ISARET))
+        self.assertIn("HEPSI DOLU KART HATASI", self.log_metni())
+
+    def test_12e_key_is_never_written_to_log_or_files(self):
+        self.run_full()
+        self.pc.kod = 500
+        os.remove(os.path.join(self.dir, "durum", self.ISARET))
+        p = self.run_full()
+        self.assertEqual(len(self.pc.istekler), 2)
+        self.assertNotIn(self.ANAHTAR, p.stdout + p.stderr)
+        for kok, _, dosyalar in os.walk(self.dir):
+            for ad in dosyalar:
+                with open(os.path.join(kok, ad), errors="replace") as fh:
+                    self.assertNotIn(self.ANAHTAR, fh.read(), os.path.join(kok, ad))
+
+    def test_12f_no_card_without_agent_key(self):
+        p = self.run_full(extra={"PAPERCLIP_API_KEY": ""})
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(self.pc.istekler, [])
+        self.assertIsNone(self.marker(self.ISARET))
+
+    def test_12g_free_account_sends_no_card(self):
+        ek = {"CLAUDE_HAVUZ_SINIRLAR": self.config(), "PAPERCLIP_API_URL": self.pc.adres,
+              "PAPERCLIP_API_KEY": self.ANAHTAR}
+        p = self.run_pool("--print", "--model", "claude-fable-5-2", extra=ek)
+        self.assertEqual(p.returncode, 0)
+        self.assertEqual(self.pc.istekler, [])
