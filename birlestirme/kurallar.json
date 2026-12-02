@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.2.6",
+    "version": "1.2.7",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -44,7 +44,8 @@
       "1.2.3 (AJA-4128): Team SAFe RTE, K-21 süre sınırını 6 saat olarak belirledi.",
       "1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.",
       "1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.",
-      "1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi."
+      "1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.",
+      "1.2.7 (AJA-4366): K-22 kuralı eklendi. Betik `BIRLESTIRME_PR_KAYITLARI` değişkeni olmadan çalışırsa yazar kaydını okuyamaz. Bu durumda betik K-18 vermez. Betik değişkenin adını yazar. Komutu çalıştıran ajan komutu değişkenle yeniden çalıştırır. İş RTE'ye gitmez. Kayıt dosyası okunamazsa karar yine K-18 olur. Kilit AJA-4345 işinde bildirildi."
     ]
   },
   "root_cause": {
@@ -429,6 +430,15 @@
           ]
         },
         "note": "`secops-onay` etiketi tek başına yetmez. Yeni commit gelince etiket PR'da kalır. Durum ise yalnız yazıldığı commit'e aittir. Bu yüzden betik son commit'teki durumu arar. Betik durumu okuyamazsa onayı yok sayar. SecOps ret verirse araç `secops-onay` etiketini PR'dan kaldırır. Riskli yol listesini System Architect ve SecOps genişletir."
+      },
+      {
+        "id": "K-22",
+        "conditions": [
+          "Karar betiği `BIRLESTIRME_PR_KAYITLARI` değişkeni olmadan çalıştı."
+        ],
+        "action": "Komutu çalıştıran ajan komutu bu değişkenle yeniden çalıştırır.",
+        "owner": "komutu çalıştıran ajan",
+        "note": "Değişken yoksa betik yazar kaydını okuyamaz. Bu bir kayıt sorunu değildir. Bu yüzden iş RTE'ye gitmez. Örneğin PR #43 değişkensiz koşuda K-18 almıştı, değişkenle K-10 aldı (AJA-4366)."
       },
       {
         "id": "K-18",

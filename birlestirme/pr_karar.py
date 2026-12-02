@@ -272,6 +272,12 @@ def decide(pr, settings, main_ci_red=False):
         return decision("K-09", "SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla yazar.",
                         "SecOps", paths=risky[:5])
     acceptance = pr.get("committer_acceptance")
+    # The caller started the script without the record variable. RTE cannot fix this (AJA-4366).
+    if acceptance == "no_registry":
+        return decision("K-22", "BIRLESTIRME_PR_KAYITLARI tanımlı değil. Betik yazar kaydını okuyamadı. "
+                        "Komutu bu değişkenle yeniden çalıştırın.", "Komutu çalıştıran ajan",
+                        command="BIRLESTIRME_PR_KAYITLARI=<kayıt dosyası> python3 -I %s %s --pr %s"
+                        % (os.path.abspath(__file__), pr.get("repo", "<sahip/depo>"), pr.get("number", "<numara>")))
     if acceptance == "unknown":
         return decision("K-18", "Paperclip yazar ya da kabul kaydını doğrulayamadı. RTE kaydı inceler.", "Team SAFe RTE")
     if acceptance == "stale":
@@ -740,6 +746,8 @@ def check_aliases(repo):
 
 def paperclip_evidence(pr, settings):
     # The operator supplies the author/issue mapping independently of PR contents.
+    if not os.environ.get("BIRLESTIRME_PR_KAYITLARI", "").strip():
+        return "no_registry"
     try:
         record = trusted_registry()[f"{pr['repo']}#{pr['number']}"]
         author = record["author_agent_id"]
