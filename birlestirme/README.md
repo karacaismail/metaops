@@ -241,12 +241,22 @@ Kayıttaki `head` alanı PR'ın son commit'i olmalıdır.
 Tek istisna dal güncellemesidir.
 Sonraki commit'ler yalnız hedef dalı PR dalına alıyorsa kayıt geçerli kalır.
 Örneğin yazar `git merge origin/main` çalıştırır ve çakışma çıkmaz.
-Betik bu durumu dört koşulla doğrular:
+Betik bu durumu beş koşulla doğrular:
 
 - Kayıttaki `head`, PR'ın son commit'inin atasıdır.
 - Aradaki her commit'in mesajı K-11 kuralındaki dal güncellemesi kalıbına uyar.
 - Alınan commit hedef dalın üzerindedir.
 - Birleşme, dalın kendi işini dosya dosya aynı bırakır. Hedef dal bu dosyalara dokunmamıştır.
+- Birleşme hiçbir dosyanın kipini ve türünü değiştirmez.
+
+Dosya kipi, dosyanın türünü ve çalıştırma iznini söyler.
+Örneğin `100644` düz dosyadır. `100755` çalıştırılabilir dosyadır. `120000` sembolik bağdır.
+GitHub'ın karşılaştırma yanıtında kip yoktur.
+Bu yüzden betik üç commit'in dosya ağacını da okur.
+Betik birleşmedeki her dosyayı kipi, türü ve içeriğiyle karşılaştırır.
+Dalın kendi dosyaları daldaki hâliyle aynı olmalıdır.
+Öteki dosyalar hedef daldaki hâliyle aynı olmalıdır.
+GitHub büyük ağacı keserek verirse karar K-18 kalır.
 
 Bir koşul tutmazsa karar K-18 kalır.
 Örneğin çakışma çözümü kod değiştirir ve kaydı düşürür.

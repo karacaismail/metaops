@@ -17,6 +17,23 @@ UPDATE = "Merge remote-tracking branch 'origin/main' into pc/aja-1"
 
 OWN = {"filename": "apps/x/y.py", "status": "modified", "sha": "1" * 40}
 TAKEN = {"filename": "apps/z/main.py", "status": "modified", "sha": "2" * 40}
+PLAIN, EXECUTABLE, SYMLINK = "100644", "100755", "120000"
+
+
+def tree_path(commit_sha):
+    return f"repos/{REPO}/git/trees/{commit_sha}?recursive=1"
+
+
+def tree(own, taken, own_mode=PLAIN, taken_mode=PLAIN):
+    """A GitHub tree answer with the file of the branch and the file of the target branch."""
+    return {"sha": "0" * 40, "truncated": False, "tree": [
+        {"path": "apps", "mode": "040000", "type": "tree", "sha": own[:20] + taken[:20]},
+        {"path": OWN["filename"], "mode": own_mode, "type": "blob", "sha": own},
+        {"path": TAKEN["filename"], "mode": taken_mode, "type": "blob", "sha": taken},
+    ]}
+
+
+OLD_OWN, OLD_TAKEN = "7" * 40, "8" * 40  # the two files before either side changed them
 
 
 def commit(oid, message, parents, at):
@@ -44,6 +61,9 @@ class AuthorRecordAfterBaseUpdate(unittest.TestCase):
                 "ahead_by": 2, "behind_by": 0, "merge_base_commit": {"sha": M}, "files": [OWN]},
             f"repos/{REPO}/compare/{A}...{M}": {
                 "ahead_by": 1, "behind_by": 1, "merge_base_commit": {"sha": O}, "files": [TAKEN]},
+            tree_path(A): tree(OWN["sha"], OLD_TAKEN),
+            tree_path(M): tree(OLD_OWN, TAKEN["sha"]),
+            tree_path(B): tree(OWN["sha"], TAKEN["sha"]),
         }
         self.calls = []
 
@@ -92,6 +112,8 @@ class AuthorRecordAfterBaseUpdate(unittest.TestCase):
                 "ahead_by": 3, "behind_by": 0, "merge_base_commit": {"sha": later_main}, "files": [OWN]},
             f"repos/{REPO}/compare/{B}...{later_main}": {
                 "ahead_by": 1, "behind_by": 2, "merge_base_commit": {"sha": M}, "files": [TAKEN]},
+            tree_path(later_main): tree(OLD_OWN, TAKEN["sha"]),
+            tree_path(second): tree(OWN["sha"], TAKEN["sha"]),
         })
         pr = pull(head=second, commits=self.commits)
         with patch.object(pr_karar, "gh", side_effect=self.gh):
@@ -186,6 +208,55 @@ class AuthorRecordAfterBaseUpdate(unittest.TestCase):
             self.assertEqual(pr_karar.paperclip_evidence(pr, settings(committer_teams=teams)), "stale")
             self.comments.append(comment("b1", "PR-KABUL", B))
             self.assertEqual(pr_karar.paperclip_evidence(pr, settings(committer_teams=teams)), "accepted")
+
+    # File mode (AJA-6648). A blob sha covers the content only. The comparison answer has no mode.
+    def test_merge_that_makes_a_branch_file_executable_drops_author_record(self):
+        self.github[tree_path(B)] = tree(OWN["sha"], TAKEN["sha"], own_mode=EXECUTABLE)
+        self.assert_record_dropped()
+
+    def test_merge_that_turns_a_branch_file_into_a_symlink_drops_author_record(self):
+        self.github[tree_path(B)] = tree(OWN["sha"], TAKEN["sha"], own_mode=SYMLINK)
+        self.assert_record_dropped()
+
+    def test_merge_that_changes_the_mode_of_a_target_branch_file_drops_author_record(self):
+        # The comparison does not list the file. Only the tree shows the change.
+        self.github[tree_path(B)] = tree(OWN["sha"], TAKEN["sha"], taken_mode=EXECUTABLE)
+        self.assert_record_dropped()
+
+    def test_merge_that_adds_or_drops_a_file_drops_author_record(self):
+        intact = self.github[tree_path(B)]
+        extra = {"path": "apps/x/extra.sh", "mode": EXECUTABLE, "type": "blob", "sha": "9" * 40}
+        for files in (intact["tree"] + [extra], intact["tree"][:-1]):
+            with self.subTest(files=files):
+                self.github[tree_path(B)] = dict(intact, tree=files)
+                self.assert_record_dropped()
+
+    def test_clean_update_reads_the_three_trees(self):
+        self.assertNotEqual(self.rule(), "K-18")
+        read = {args[1] for args in self.calls}
+        self.assertLessEqual({tree_path(A), tree_path(M), tree_path(B)}, read)
+
+    def test_mode_change_that_came_from_either_side_keeps_author_record(self):
+        # The branch made its file executable before the record. The target branch did the same
+        # to its own file. The merge keeps both, so nothing changed inside the merge.
+        self.github[tree_path(A)] = tree(OWN["sha"], OLD_TAKEN, own_mode=EXECUTABLE)
+        self.github[tree_path(M)] = tree(OLD_OWN, TAKEN["sha"], taken_mode=EXECUTABLE)
+        self.github[tree_path(B)] = tree(OWN["sha"], TAKEN["sha"], EXECUTABLE, EXECUTABLE)
+        self.assertEqual(self.evidence()["committer_acceptance"], "regular")
+
+    def test_truncated_or_unreadable_tree_drops_author_record(self):
+        for commit_sha in (A, M, B):
+            path = tree_path(commit_sha)
+            intact = self.github[path]
+            without_flag = {key: value for key, value in intact.items() if key != "truncated"}
+            for broken in (dict(intact, truncated=True), without_flag, dict(intact, tree=None),
+                           dict(intact, tree=[{"path": "apps/x/y.py"}]), None):
+                with self.subTest(commit_sha=commit_sha, broken=broken):
+                    self.github[path] = broken
+                    self.assert_record_dropped()
+            del self.github[path]
+            self.assert_record_dropped()
+            self.github[path] = intact
 
     def test_exact_head_reads_nothing_from_github(self):
         self.record["head"] = B

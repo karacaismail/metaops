@@ -901,11 +901,25 @@ def comparison_entries(comparison, merge_base):
     return entries
 
 
+def tree_entries(repo, commit):
+    """Every file of one commit with its mode, type and content, keyed by path (AJA-6648)."""
+    tree = gh("api", f"repos/{repo}/git/trees/{commit}?recursive=1")
+    # GitHub cuts a large tree short. Then a file may be missing, so completeness is unknown.
+    if tree["truncated"] is not False:
+        raise ValueError("Dosya ağacı eksik.")
+    # A directory entry changes whenever a file below it changes. The files carry the answer.
+    return {entry["path"]: (entry["mode"], entry["type"], entry["sha"])
+            for entry in tree["tree"] if entry["type"] != "tree"}
+
+
 def takes_only_base(repo, base, previous, taken, merged):
     """True when `merged` adds nothing but the target branch commit `taken` to `previous`.
 
     The work of the branch must be the same before and after the merge, file by file. No file of
     that work may also change on the target branch. A resolved conflict breaks one of the two.
+    A comparison has no file mode, and a blob sha covers the content only. So the trees decide
+    last: each file of the merge equals the branch for its own work and the target branch
+    for the rest, in mode, type and content.
     """
     root = f"repos/{repo}/compare"
     if gh("api", f"{root}/{check_ref(base)}...{taken}")["ahead_by"] != 0:
@@ -915,7 +929,11 @@ def takes_only_base(repo, base, previous, taken, merged):
     own = comparison_entries(before, common)
     kept = comparison_entries(gh("api", f"{root}/{taken}...{merged}"), taken)
     arrived = comparison_entries(gh("api", f"{root}/{previous}...{taken}"), common)
-    return own == kept and not set(own) & set(arrived)
+    if own != kept or set(own) & set(arrived):
+        return False
+    ours, theirs, result = (tree_entries(repo, commit) for commit in (previous, taken, merged))
+    return all(result.get(path) == (ours if path in own else theirs).get(path)
+               for path in set(ours) | set(theirs) | set(result))
 
 
 def author_record_survives(pr, recorded):
