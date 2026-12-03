@@ -228,7 +228,7 @@ def run(conclusion, status="completed"):
 class MainCiAfterMerge(unittest.TestCase):
     """The fourth task waits for every check of the merge commit (QA finding, PR #77)."""
 
-    def wait(self, check_rounds, view=None, clock=None):
+    def wait(self, check_rounds, view=None, clock=None, workflows=()):
         view = view or {"state": "MERGED", "mergeCommit": {"oid": SHA_MERGED}, "baseRefName": "main"}
         rounds = iter(check_rounds)
         seen = []
@@ -239,7 +239,15 @@ class MainCiAfterMerge(unittest.TestCase):
 
         ticks = iter(clock or range(0, 10000, 15))
         out = io.StringIO()
-        with patch.object(pr_karar, "gh", return_value=view) as github, \
+        def github_response(*args):
+            if args[0] == "pr":
+                return view
+            self.assertEqual(args, (
+                "api", f"repos/atonota/corecore/actions/runs?head_sha={SHA_MERGED}&per_page=100",
+            ))
+            return {"total_count": len(workflows), "workflow_runs": workflows}
+
+        with patch.object(pr_karar, "gh", side_effect=github_response) as github, \
                 patch.object(pr_karar, "commit_checks", side_effect=checks), \
                 patch.object(pr_karar.time, "sleep"), \
                 patch.object(pr_karar.time, "monotonic", side_effect=lambda: next(ticks)), \
@@ -257,13 +265,35 @@ class MainCiAfterMerge(unittest.TestCase):
         code, seen, github, out = self.wait([[], [run(None, "in_progress")], [run("success"), run("skipped")]])
         self.assertEqual(code, 0)
         self.assertEqual(seen, [SHA_MERGED] * 3)
-        github.assert_called_once_with("pr", "view", "7", "-R", "atonota/corecore", "--json", "state,mergeCommit,baseRefName")
+        self.assertEqual(github.call_args_list[0].args, (
+            "pr", "view", "7", "-R", "atonota/corecore", "--json", "state,mergeCommit,baseRefName",
+        ))
         self.assertIn(SHA_MERGED[:8], out)
 
     def test_red_merge_commit_fails(self):
         code, _, _, out = self.wait([[run(None, "in_progress"), run("failure")]])
         self.assertEqual(code, 1)
         self.assertIn("K-16", out)
+
+    def test_workflow_conclusion_counts_without_its_own_check(self):
+        for conclusion, expected in (
+            ("success", 0),
+            ("failure", 1),
+            ("startup_failure", 1),
+            ("timed_out", 1),
+            ("cancelled", 1),
+            ("action_required", 1),
+            ("future_conclusion", 2),
+            (None, 2),
+        ):
+            with self.subTest(conclusion=conclusion):
+                workflows = [
+                    {"head_sha": SHA_MERGED, **run("success")},
+                    {"head_sha": SHA_MERGED, **run(conclusion)},
+                ]
+                code, _, _, out = self.wait([[run("success")]], workflows=workflows)
+                self.assertEqual(code, expected)
+                self.assertIn({0: "yeşil", 1: "kırmızı", 2: "bilinmiyor"}[expected], out)
 
     def test_not_merged_is_unknown(self):
         code, seen, _, _ = self.wait([], view={"state": "OPEN", "mergeCommit": None, "baseRefName": "main"})
