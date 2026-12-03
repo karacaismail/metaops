@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Start agy with an available account from the shared Gemini pool."""
+import os
+import runpy
+import sys
+from pathlib import Path
+
+
+def main():
+    pool = Path(__file__).resolve().parent.parent / "claude-havuz" / "claude"
+    state = runpy.run_path(str(pool))
+    homes = state["gemini_hesaplari"]()
+    account = state["gemini_sec"](homes)
+    if account is None:
+        print("Gemini: no configured account is available.", file=sys.stderr)
+        return state["HEPSI_DOLU_KODU"]
+    with state["gemini_durum_yazimi"]():
+        state["gecis"]("gemini", "Gemini hesabı seçildi", account)
+    env = dict(os.environ, HOME=homes[account])
+    binary = state["GEMINI_BIN"]
+    os.execve(binary, [binary, *sys.argv[1:]], env)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

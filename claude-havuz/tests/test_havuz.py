@@ -483,7 +483,8 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual(sorted(k["L-2"]["kapsam"]), ["gelistirici", "qa"])
         self.assertEqual(k["L-2"]["bekleme_payi_dk"], 15)
         self.assertNotIn("sinir_sn", k["L-3"])
-        self.assertEqual(k["L-4"]["tavan_dk"], {"koordinasyon": 76, "qa": 90, "gelistirici": 190, "committer": 192})
+        self.assertEqual(k["L-4"]["tavan_dk"], {"koordinasyon": 76, "gemini_koordinasyon": 76, "qa": 90,
+                         "gelistirici": 190, "committer": 192})
 
     def test_20_L2_high_load_records_would_wait_for_developer_and_qa(self):
         extra = self.write_limits()
@@ -615,17 +616,121 @@ class GeminiFallback(PoolFixture):
         out = subprocess.check_output(["node", "--input-type=module", "-e", js, output], text=True)
         return json.loads(out)
 
-    def test_versioned_limits_have_no_gemini_rule(self):
-        def without_notes(fields):
-            return {key: value for key, value in fields if key != "_aciklama"}
+    def two_accounts(self, name):
+        home = Path(self.root, "second-home")
+        home.mkdir(exist_ok=True)
+        Path(self.dir, "agent-map.json").write_text(json.dumps({"fixture-agent": {"ad": name}}))
+        return {
+            "GEMINI_HAVUZ_HESAPLAR": "g02 g01",
+            "GEMINI_HAVUZ_G02_HOME": str(home),
+            "CLAUDE_HAVUZ_AJAN_ROLLER": str(Path(self.dir, "agent-map.json")),
+            "CLAUDE_HAVUZ_SINIRLAR": str(Path(HERE, "..", "sinirlar.json")),
+        }
 
-        with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
-            config = json.load(fh, object_pairs_hook=without_notes)
-        self.assertNotRegex(json.dumps(config).lower(), r"gemini|\bagy\b")
+    def test_two_accounts_retry_in_same_run(self):
+        env = self.two_accounts("Team B Oracle")
+        run = self.run_gemini(extra=dict(env, FAKE_AGY_QUOTA_HOME=env["GEMINI_HAVUZ_G02_HOME"]))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertGreater(self.marker("gemini-g02.dolu"), time.time())
+        attempts = [json.loads(line) for line in self.agy_record.read_text().splitlines()]
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(attempts[0]["home"], env["GEMINI_HAVUZ_G02_HOME"])
+        self.assertNotEqual(attempts[1]["home"], attempts[0]["home"])
+        self.assertEqual(sum(json.loads(line).get("subtype") == "init"
+                             for line in run.stdout.splitlines()), 1)
 
-    def test_claude_limits_do_not_stop_gemini_fallback(self):
+    def test_interrupted_gemini_session_resumes_on_original_account(self):
+        settings = self.two_accounts("Team B Oracle")
+        env = self.env | self.gemini_env | settings | {"FAKE_AGY_SCENARIO": "response-then-hang"}
+        args = [HAVUZ, "--print", "--output-format", "stream-json", "--", "fixture prompt"]
+        with subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              bufsize=0, start_new_session=True) as pool:
+            try:
+                for kind in ("system", "assistant"):
+                    ready, _, _ = select.select([pool.stdout], [], [], 10)
+                    self.assertTrue(ready, "Gemini fixture did not emit " + kind)
+                    event = json.loads(pool.stdout.readline())
+                    self.assertEqual(event["type"], kind)
+                session = event["session_id"]
+                pool.terminate()
+                self.assertEqual(pool.wait(timeout=10), 128 + signal.SIGTERM)
+            finally:
+                if pool.poll() is None:
+                    os.killpg(pool.pid, signal.SIGKILL)
+
+        record = Path(self.dir, "durum", "gemini-oturumlar", session)
+        self.assertTrue(record.is_file(), "Interrupted Gemini session lost its account")
+        self.assertEqual(record.read_text(), "g02")
+        settings["GEMINI_HAVUZ_HESAPLAR"] = "g01 g02"
+        resumed = self.run_gemini("--resume", session, extra=settings)
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        attempt = json.loads(self.agy_record.read_text().splitlines()[-1])
+        self.assertEqual(attempt["home"], settings["GEMINI_HAVUZ_G02_HOME"])
+        self.assertEqual(attempt["args"][attempt["args"].index("--conversation") + 1], session)
+
+    def test_two_account_role_routing(self):
+        for name, open_count, expected in (
+            ("Team B Oracle", 3, True), ("Team B PO", 2, True),
+            ("Team B Scrum Master", 2, True), ("Team SAFe PM", 2, True),
+            ("Team B PO", 3, False), ("Team B Committer", 0, False),
+            ("Team SAFe SecOps", 0, False), ("Team B QA", 0, False),
+            ("Team B Backend Developer", 0, False), ("Team B Frontend", 0, False),
+        ):
+            with self.subTest(name=name, open_count=open_count):
+                for index, account in enumerate(("02", "03", "04")):
+                    self.mark(account, -60 if index < open_count else 3600)
+                self.agy_record.unlink(missing_ok=True)
+                self.run_gemini(extra=self.two_accounts(name))
+                self.assertEqual(self.agy_record.exists(), expected)
+
+    def test_full_gemini_pool_uses_open_claude(self):
+        self.mark("02", -60)
+        self.mark("gemini-g01")
+        self.mark("gemini-g02")
+        run = self.run_gemini(extra=self.two_accounts("Team B Oracle"))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.used_accounts(), ["02"])
+        self.assertFalse(self.agy_record.exists())
+
+    def test_two_accounts_fall_back_to_claude_with_original_stdin(self):
+        self.mark("02", -60)
+        env = dict(self.env, **self.gemini_env)
+        env.update(self.two_accounts("Team B Oracle"), FAKE_AGY_SCENARIO="quota", FAKE_READ_STDIN="1")
+        prompt = "Yalıtılmış test girdisi"
+        run = subprocess.run([HAVUZ, "--print", "--output-format", "stream-json"],
+                             env=env, input=prompt, capture_output=True, text=True, timeout=10)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.records()[0]["stdin"], prompt)
+        rows = json.loads(Path(self.dir, "durum", "doluluk.json").read_text())["hesaplar"]
+        self.assertEqual({(row["hesap"], row["durum"]) for row in rows if row["saglayici"] == "gemini"},
+                         {("g01", "dolu"), ("g02", "dolu")})
+        self.assertEqual([entry["hesap"] for entry in map(json.loads, self.transitions.read_text().splitlines())],
+                         ["g02", "g01", "02"])
+
+    def test_cached_gemini_measurement_skips_account_until_reset(self):
+        state = Path(self.dir, "durum", "gemini-g02.olcum")
+        state.write_text(json.dumps({"haftalik_kalan": 0.02, "yenilenme": int(time.time()) + 1200}))
+        env = self.two_accounts("Team B Oracle")
+        run = self.run_gemini(extra=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertNotEqual(json.loads(self.agy_record.read_text())["home"],
+                            env["GEMINI_HAVUZ_G02_HOME"])
+
+    def test_acp_wrapper_skips_full_account(self):
+        self.mark("gemini-g02")
+        env = dict(os.environ, **(self.gemini_env | self.two_accounts("Team B Oracle")))
+        env["CLAUDE_HAVUZ_DIR"] = self.dir
+        wrapper = Path(HERE, "..", "..", "gemini-havuz", "agy")
+        run = subprocess.run([sys.executable, str(wrapper), "acp"], env=env,
+                             capture_output=True, text=True, timeout=10)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertNotEqual(json.loads(self.agy_record.read_text())["home"],
+                            env["GEMINI_HAVUZ_G02_HOME"])
+
+    def test_claude_limits_do_not_stop_legacy_gemini_fallback(self):
         with open(os.path.join(HERE, "..", "sinirlar.json")) as fh:
             config = json.load(fh)
+        config.pop("gemini_yonlendirme")
         config["kontrol_sn"] = 0.1
         config["kurallar"]["L-4"]["tavan_dk"]["gelistirici"] = 0.005
         config["hesaplar"]["01"]["acik_son"] = "2000-01-01T00:00:00+00:00"

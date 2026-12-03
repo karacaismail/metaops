@@ -8,9 +8,17 @@
       ["committer", ["Committer"]],
       ["guvenlik", ["SecOps", "System Architect"]],
       ["qa", [" QA"]],
+      ["arastirma", ["Oracle"]],
+      ["gemini_koordinasyon", [" PO", "Scrum Master", " PM"]],
       ["koordinasyon", [" PO", "Scrum Master", " PM", " RTE", "Business Owner", " RM"]]
     ],
     "varsayilan_rol": "gelistirici"
+  },
+  "gemini_yonlendirme": {
+    "etkin": true,
+    "her_zaman": ["arastirma"],
+    "dar_kapasite": ["gemini_koordinasyon"],
+    "acik_claude_esigi": 2
   },
   "kurallar": {
     "L-2": {
@@ -28,7 +36,7 @@
     "L-4": {
       "ad": "sure tavani",
       "kip": "kayit",
-      "tavan_dk": {"koordinasyon": 76, "qa": 90, "gelistirici": 190, "committer": 192}
+      "tavan_dk": {"koordinasyon": 76, "gemini_koordinasyon": 76, "qa": 90, "gelistirici": 190, "committer": 192}
     }
   },
   "hesaplar": {

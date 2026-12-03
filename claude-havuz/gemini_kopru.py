@@ -7,6 +7,7 @@ from contextlib import contextmanager
 
 MODEL = "gemini-4-carbon-high"
 QUOTA = re.compile(r"individual quota reached|resource_exhausted|quota (?:exceeded|reached)", re.I)
+AUTH = re.compile(r"please sign in|authentication required|not logged into antigravity", re.I)
 RESET = re.compile(r"resets? in\s+(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?", re.I)
 
 
@@ -15,7 +16,7 @@ class UnsupportedClaudeOptions(ValueError):
 
 
 @contextmanager
-def command(binary, args, state_dir, gemini_session=None):
+def command(binary, args, state_dir, gemini_session=None, *, read_prompt=None):
     split = args.index("--") if "--" in args else len(args)
     options = args[:split]
     prompt = " ".join(args[split + 1:]) if split < len(args) else None
@@ -70,7 +71,7 @@ def command(binary, args, state_dir, gemini_session=None):
             instructions.append(value)
 
     if prompt is None:
-        prompt = sys.stdin.read()
+        prompt = (read_prompt or sys.stdin.read)()
     # Keep the cwd, inherited Git guard, and terminal sandbox.
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", dir=state_dir) as stdin:
         message = {"event": "user", "message": {"content": "\n\n".join(instructions + [prompt])}}
@@ -150,6 +151,8 @@ def translate(lines, emit, remember_session):
             if QUOTA.search(event):
                 quota = True
                 reset_seconds = relative_reset(event) or reset_seconds
+            elif AUTH.search(event):
+                error = "Gemini authentication required"
             elif re.match(r"^\s*(?:fatal|error)\s*:", event, re.I):
                 error = "Gemini reported a command error"
             continue

@@ -851,16 +851,16 @@ class Istem:
     that never closes stdin cannot block the pool.
     """
 
-    def __init__(self):
-        self.veri = bytearray()
-        self.bitti = False
+    def __init__(self, replay=None):
+        self.veri = bytearray(replay or b"")
+        self.bitti = replay is not None
         self.hedef = None
         self.kilit = threading.Lock()
         try:
             self.fd = None if sys.stdin is None or sys.stdin.isatty() else sys.stdin.fileno()
         except (OSError, ValueError, AttributeError):
             self.fd = None
-        if self.fd is not None:
+        if self.fd is not None and not self.bitti:
             threading.Thread(target=self._oku, daemon=True).start()
 
     def _oku(self):
@@ -933,11 +933,11 @@ def kota_satiri(acilis):
     print(sonuc_satiri("You've hit your limit · resets %s (%s)" % (saat_metni(acilis), TZ)), flush=True)
 
 
-def gecis(saglayici, neden):
+def gecis(saglayici, neden, hesap=None):
     ajan = os.environ.get("PAPERCLIP_AGENT_ID")
-    if not ajan:
+    if not ajan and not hesap:
         return
-    anahtar = hashlib.sha256(ajan.encode()).hexdigest()
+    anahtar = hashlib.sha256((ajan or "").encode()).hexdigest()
     with Kilit():
         yol = os.path.join(DURUM, "yon-" + anahtar)
         try:
@@ -945,27 +945,30 @@ def gecis(saglayici, neden):
                 eski = fh.read()
         except FileNotFoundError:
             eski = "claude"
-        if eski == saglayici:
+        hedef = "%s:%s" % (saglayici, hesap) if hesap and saglayici == "gemini" else saglayici
+        if eski == hedef:
             return
         kayit = {
             "zaman": datetime.now().astimezone().isoformat(timespec="seconds"),
             "ajan_id": ajan,
             "is_id": os.environ.get("PAPERCLIP_TASK_ID"),
             "calisma_id": os.environ.get("PAPERCLIP_RUN_ID"),
-            "yon": eski + ">" + saglayici,
+            "yon": eski.split(":")[0] + ">" + saglayici,
+            "hesap": hesap,
             "neden": neden,
         }
-        try:
-            with open(AJAN_ROLLER) as fh:
-                ad = (json.load(fh).get(ajan) or {}).get("ad")
-                if isinstance(ad, str):
-                    kayit["ajan_adi"] = ad
-        except (OSError, ValueError):
-            pass
+        if not hesap:
+            try:
+                with open(AJAN_ROLLER) as fh:
+                    ad = (json.load(fh).get(ajan) or {}).get("ad")
+                    if isinstance(ad, str):
+                        kayit["ajan_adi"] = ad
+            except (OSError, ValueError):
+                pass
         with open(os.path.join(D, "gecis.log"), "a") as fh:
             fh.write(json.dumps(kayit, ensure_ascii=False) + "\n")
         with open(yol + ".tmp", "w") as fh:
-            fh.write(saglayici)
+            fh.write(hedef)
         os.replace(yol + ".tmp", yol)
 
 
@@ -979,12 +982,185 @@ def gemini_oturum_yolu(sid):
     return os.path.join(DURUM, "gemini-oturumlar", kimlik)
 
 
-def gemini_oturumu_yaz(sid):
+def gemini_hesaplari():
+    """Only accounts with a configured, existing home are eligible."""
+    homes = {}
+    for account in os.environ.get("GEMINI_HAVUZ_HESAPLAR", "g02 g01").split():
+        if account not in ("g01", "g02"):
+            continue
+        home = os.environ.get("GEMINI_HAVUZ_" + account.upper() + "_HOME",
+                              HOME if account == "g01" else "")
+        if home and os.path.isabs(home) and os.path.isdir(home):
+            homes[account] = home
+    return homes
+
+
+def gemini_engeli(account):
+    prefix = "gemini-" + account
+    measured = 0
+    try:
+        with open(os.path.join(DURUM, prefix + ".olcum"), encoding="utf-8") as stream:
+            usage = json.load(stream)
+        reset = sayi(usage.get("yenilenme"))
+        if reset and reset + L5_TAMPON > simdi():
+            remaining = (sayi(usage.get(key)) for key in ("haftalik_kalan", "bes_saat_kalan"))
+            if any(value is not None and 0 <= value <= 0.02 for value in remaining):
+                measured = int(reset) + L5_TAMPON
+    except (OSError, ValueError, AttributeError):
+        pass
+    return max(measured, oku(prefix + ".dolu"), oku(prefix + ".giris"))
+
+
+def gemini_sec(homes, excluded=(), preferred=None):
+    with Kilit():
+        now = simdi()
+        candidates = [account for account in homes
+                      if account not in excluded and gemini_engeli(account) <= now]
+        if not candidates:
+            return None
+        usage = {account: [stamp for stamp in stamps if stamp > now - KULLANIM_PENCERE]
+                 for account, stamps in kullanim_oku().items()}
+        account = preferred if preferred in candidates else min(
+            candidates, key=lambda item: len(usage.get("gemini-" + item, [])))
+        usage.setdefault("gemini-" + account, []).append(now)
+        kullanim_yaz(usage)
+        return account
+
+
+def gemini_yonlendirme(model_sirasi, l5):
+    cfg = sinirlari_oku() or {}
+    rule = cfg.get("gemini_yonlendirme")
+    if not isinstance(rule, dict) or rule.get("etkin") is not True:
+        return False
+    always = rule.get("her_zaman")
+    limited = rule.get("dar_kapasite")
+    threshold = rule.get("acik_claude_esigi")
+    if not isinstance(always, list) or not isinstance(limited, list) or type(threshold) is not int:
+        return False
+    role = ajan_rolu(cfg)
+    if role in always:
+        return True
+    if role not in limited:
+        return False
+    now = simdi()
+    count = sum(not olcum_sinirda(account, l5, now)
+                and any(engel(account, model) <= now for model in model_sirasi)
+                for account in hesaplar(l5))
+    return count <= threshold
+
+
+def gemini_havuz_etkin():
+    return (any(key in os.environ for key in (
+                "GEMINI_HAVUZ_HESAPLAR", "GEMINI_HAVUZ_G01_HOME", "GEMINI_HAVUZ_G02_HOME")) or
+            bool((sinirlari_oku() or {}).get("gemini_yonlendirme")))
+
+
+def gemini_havuz_calistir(args, sid, replay):
+    """Return None only when Claude can safely take over."""
+    from gemini_kopru import AUTH, UnsupportedClaudeOptions, command, translate
+
+    homes = gemini_hesaplari()
+    preferred = None
+    path = gemini_oturum_yolu(sid)
+    if path and os.path.isfile(path):
+        with open(path) as stream:
+            preferred = stream.read().strip() or "g01"
+    account = gemini_sec(homes, preferred=preferred)
+    if account is None:
+        return None
+
+    env = dict(os.environ)
+    for key in ("MEMORY_API_KEY", "CLAUDE_CONFIG_DIR"):
+        env.pop(key, None)
+    attempted = set()
+    started = False
+
+    def read_prompt():
+        data = sys.stdin.buffer.read()
+        replay.append(data)
+        return data.decode(sys.stdin.encoding or "utf-8", errors="replace")
+
+    try:
+        with command(GEMINI_BIN, args, DURUM, sid if preferred else None,
+                     read_prompt=read_prompt) as (argv, stdin):
+            # The same input file is rewound for each attempt, including piped prompts.
+            while account:
+                attempted.add(account)
+                env["HOME"] = homes[account]
+                stdin.seek(0)
+                account_args = list(argv)
+                if preferred and account != preferred:
+                    index = account_args.index("--conversation")
+                    del account_args[index:index + 2]
+                with gemini_durum_yazimi():
+                    gecis("gemini", "Gemini hesabı seçildi", account)
+                pending = []
+                started = False
+
+                def publish(event):
+                    nonlocal started
+                    if event.get("type") == "system" and not started:
+                        pending.append(event)
+                        return
+                    started = True
+                    for initial in pending:
+                        emit(initial)
+                    pending.clear()
+                    emit(event)
+
+                with subprocess.Popen(account_args, env=env, stdin=stdin, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, errors="replace") as child:
+                    old_handlers = {}
+
+                    def stop(signum, _frame):
+                        with suppress(ProcessLookupError):
+                            child.send_signal(signum)
+                        raise SystemExit(128 + signum)
+
+                    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                        old_handlers[sig] = signal.signal(sig, stop)
+                    try:
+                        result, quota, seconds = translate(
+                            child.stdout, publish,
+                            lambda session: gemini_oturumu_yaz(session, account),
+                        )
+                        status = child.wait()
+                    finally:
+                        for sig, handler in old_handlers.items():
+                            signal.signal(sig, handler)
+                login = result["is_error"] and AUTH.search(result["result"])
+                if quota or login:
+                    marker = ".giris" if login else ".dolu"
+                    with gemini_durum_yazimi():
+                        dolu_yaz("gemini-" + account + marker,
+                                 simdi() + (GIRIS_SURE if login else seconds or 1800))
+                    if not started:
+                        account = gemini_sec(homes, attempted)
+                        continue
+                if status and not result["is_error"]:
+                    result.update(is_error=True, result="Gemini exited with code %s" % status)
+                publish(result)
+                return int(result["is_error"])
+    except UnsupportedClaudeOptions:
+        return None
+    except (OSError, ValueError, KeyError, TypeError):
+        sys.stderr.write("Gemini could not start with the supplied configuration\n")
+        return 1 if started else None
+    return None
+
+
+def gemini_oturumu_yaz(sid, account=None):
     yol = gemini_oturum_yolu(sid)
     if yol:
         os.makedirs(os.path.dirname(yol), exist_ok=True)
-        with open(yol, "a"):
-            pass
+        with Kilit():
+            if account:
+                with open(yol + ".tmp", "w") as stream:
+                    stream.write(account)
+                os.replace(yol + ".tmp", yol)
+            else:
+                with open(yol, "a"):
+                    pass
 
 
 @contextmanager
@@ -1161,14 +1337,27 @@ def doluluk_yaz():
         satirlar.append(doluluk_satiri("codex", "01", "kullanılmaz", "Codex 01 hiçbir sırada kullanılmaz"))
         satirlar[-1]["oran_metni"] = "kullanılmaz"
         satirlar.append(codex_02_doluluk(t))
-        g = oku("gemini.dolu")
-        if g < 0:
-            gemini = doluluk_satiri("gemini", "google", "bilinmiyor", "kota")
-        elif g > t:
-            gemini = doluluk_satiri("gemini", "google", "dolu", "kota", g)
+        if gemini_havuz_etkin():
+            homes = gemini_hesaplari()
+            for account in ("g01", "g02"):
+                opens = gemini_engeli(account)
+                if account not in homes:
+                    row = doluluk_satiri("gemini", account, "kullanılmaz", "hesap ayarı yok")
+                elif opens > t:
+                    reason = "giris" if oku("gemini-" + account + ".giris") == opens else "kota"
+                    row = doluluk_satiri("gemini", account, "dolu", reason, opens)
+                else:
+                    row = doluluk_satiri("gemini", account, "açık")
+                satirlar.append(row)
         else:
-            gemini = doluluk_satiri("gemini", "google", "açık")
-        satirlar.append(gemini)
+            g = oku("gemini.dolu")
+            if g < 0:
+                gemini = doluluk_satiri("gemini", "google", "bilinmiyor", "kota")
+            elif g > t:
+                gemini = doluluk_satiri("gemini", "google", "dolu", "kota", g)
+            else:
+                gemini = doluluk_satiri("gemini", "google", "açık")
+            satirlar.append(gemini)
         veri = {"surum": 1, "zaman": t, "zaman_metni": zaman_metni(t), "hesaplar": satirlar}
         os.makedirs(DURUM, exist_ok=True)
         fd, gecici = tempfile.mkstemp(prefix=".doluluk-", suffix=".tmp", dir=DURUM)
@@ -1209,6 +1398,14 @@ def calis():
     yol = gemini_oturum_yolu(sid)
     gemini_session = sid if yol and os.path.isfile(yol) else None
     l5 = hesap_ayarlari()
+    pool_enabled = gemini_havuz_etkin()
+    routed = GEMINI and pool_enabled and gemini_yonlendirme(model_sirasi, l5)
+    replay = []
+    if routed:
+        status = gemini_havuz_calistir(args, gemini_session, replay)
+        if status is not None:
+            return status
+
     n, model = sec(model_sirasi, sid, kullanim_kaydet=not gemini_session, l5=l5)
     if gemini_session and (not GEMINI or n is not None):
         from gemini_kopru import result
@@ -1219,13 +1416,16 @@ def calis():
 
     if n is None:
         acilis = hepsi_dolu_bildir(model_sirasi, l5)
-        if GEMINI:
+        if GEMINI and not pool_enabled:
             return gemini_calistir(args, acilis, gemini_session)
+        if routed:
+            markers = [gemini_engeli(account) for account in gemini_hesaplari()]
+            acilis = min([acilis] + [stamp for stamp in markers if stamp > simdi()])
         kota_satiri(acilis)
         return HEPSI_DOLU_KODU
 
     temel_args = args
-    istem = Istem()
+    istem = Istem(replay[0] if replay else None)
     while True:
         kod = calistir(n, model, istenen, temel_args, istem, model_sirasi, l5)
         if not isinstance(kod, tuple):
@@ -1352,7 +1552,7 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
                                  universal_newlines=True, errors="replace", cwd=calisma_klasoru)
         istem.bagla(cocuk.stdin)
         if GEMINI:
-            gecis("claude", "hesap %s açıldı" % n)
+            gecis("claude", "hesap açıldı", n)
         for satir in cocuk.stdout:
             s = satir.strip()
             terminal = False

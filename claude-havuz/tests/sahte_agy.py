@@ -7,11 +7,15 @@ import sys
 import time
 
 args = sys.argv[1:]
+if args == ["acp"]:
+    with open(os.environ["FAKE_AGY_RECORD"], "a") as record:
+        record.write(json.dumps({"home": os.environ["HOME"]}) + "\n")
+    sys.exit(0)
 if args[args.index("--input-format") + 1] != "stream-json":
     sys.exit("fixture expects stream-json input")
 message = json.load(sys.stdin)
 assert message["event"] == "user"
-data = {"args": args, "cwd": os.getcwd(), "stdin": message["message"]["content"]}
+data = {"args": args, "cwd": os.getcwd(), "home": os.environ["HOME"], "stdin": message["message"]["content"]}
 if "--settings" in args:
     settings = args[args.index("--settings") + 1]
     with open(settings) as file:
@@ -23,6 +27,8 @@ with open(os.environ["FAKE_AGY_RECORD"], "a") as record:
     record.write(json.dumps(data) + "\n")
 time.sleep(float(os.environ.get("FAKE_AGY_SLEEP", "0")))
 scenario = os.environ.get("FAKE_AGY_SCENARIO", "success")
+if os.environ.get("FAKE_AGY_QUOTA_HOME") == os.environ["HOME"]:
+    scenario = "quota"
 if scenario == "startup-error":
     print("Error: fixture startup failed", file=sys.stderr)
     sys.exit(2)
@@ -38,6 +44,9 @@ else:
     print(json.dumps({"event": "step_update", "step_update": {
         "step_type": "agent_response", "state": "DONE", "text_delta": "fixture answer",
     }}))
+    if scenario == "response-then-hang":
+        sys.stdout.flush()
+        time.sleep(30)
     print(json.dumps({"event": "step_update", "step_update": {
         "step_type": "tool", "state": "DONE", "step_index": 4,
         "tool_info": {"name": "fixture", "parameters": {}, "output": "fixture output"},
