@@ -257,7 +257,11 @@ class UltrafixRuleFiles(unittest.TestCase):
             ("1.2.4", "AJA-3794"),
         ):
             self.assertTrue(any(note.startswith(release) and issue in note for note in changes))
+        notes = [note for note in changes if "AJA-4018" in note]
+        self.assertEqual(len(notes), 1)
+        self.assertTrue(notes[0].startswith("1.2.0 (AJA-4018):"))
         history = text.split("## Sürüm geçmişi", 1)[1]
+        self.assertIn("- " + notes[0], history)
         start = next(i for i, note in enumerate(changes) if note.startswith(IDENTITY_AUDIT_VERSION + ":"))
         recent_changes = ["- " + note for note in changes[start:]]
         self.assertEqual(history.strip().splitlines()[-len(recent_changes):], recent_changes)

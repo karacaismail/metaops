@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.8. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.9. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -525,6 +525,8 @@ En az bir denetim yeşil olmalıdır.
 Bir denetimin adı dalda ve PR'da farklı olabilir.
 Örneğin dalda `Build and test`, PR'da `build-and-test` yazar.
 Betik bu eşlemeyi yalnız RTE'nin güvenilen kaydından okur.
+Sağdaki ad hedef dalın son commit'inde ayrı bir denetimse betik K-16 kararı verir.
+Betik bu durumda işi Team SAFe RTE'ye gönderir.
 Eşleme eski adı gizlemez. PR'da eski adlı denetim kırmızıysa ya da sürüyorsa K-16 sürer.
 İki ad aynı ada eşlenmişse betik eşlemeyi yok sayar.
 Bir PR denetimi iki kırık denetimi karşılamaz. Bu durumda betik işi Team SAFe RTE'ye verir.
@@ -733,3 +735,4 @@ Diğer her şey aynı kalır:
 - 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.
 - 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.
 - 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
+- 1.2.9 (AJA-3900): Eşlemenin sağındaki ad hedef dalda ayrı bir denetim olabilir. Betik, hedef dalın son commit'inde bu denetimi bulursa K-16 kararı verir. Betik bu durumda işi Team SAFe RTE'ye gönderir.

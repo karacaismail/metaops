@@ -1077,10 +1077,18 @@ def forward_fix_evidence(pr, ci_inputs=(), aliases=None):
             return {**evidence, "behind": True}
         if not ci_inputs:
             return evidence
-        failed = [(run["name"], run["app"]["id"]) for run in commit_checks(repo, main)
+        base_checks = commit_checks(repo, main)
+        failed = [(run["name"], run["app"]["id"]) for run in base_checks
                   if run["conclusion"] and run["conclusion"].upper() in FAILED]
         if not failed:
             return {**evidence, "unreadable": True}
+        base_names = {run["name"] for run in base_checks}
+        mapped_failed = []
+        for name, app in failed:
+            mapped = (aliases or {}).get(name, name)
+            if mapped != name and mapped in base_names:
+                return {**evidence, "unreadable": True}
+            mapped_failed.append((mapped, app, False))
         actual = commit_checks(repo, head)
         if not required:
             # The target branch has no required check. Then every check at the head must be green.
@@ -1098,7 +1106,7 @@ def forward_fix_evidence(pr, ci_inputs=(), aliases=None):
             return evidence
         for name, app, any_app in (
             [(name, app, app is None) for name, app in required]
-            + [((aliases or {}).get(name, name), app, False) for name, app in failed]
+            + mapped_failed
         ):
             matches = [run for run in actual if run["name"] == name
                        and (any_app or run["app"]["id"] == app)]
