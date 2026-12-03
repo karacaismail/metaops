@@ -29,6 +29,8 @@ jobs:
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
       - name: Waiting rule tests
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekle.py
+      - name: Strict rules script tests
+        run: python3 -I -B -m unittest discover -s paperclip/tests -p test_kesin_kurallar_ekle.py
       - name: Workspace cleanup tests
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_kapanis_temizligi.py
       - name: Paperclip cost report tests

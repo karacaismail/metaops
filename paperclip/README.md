@@ -151,6 +151,32 @@ Testleri şöyle çalıştırın:
 python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekle.py
 ```
 
+## Kesin kurallar betiği
+
+`kesin_kurallar_ekle.py` betiği iki kural bölümünü ajan dosyalarına ekler. Kaynak işler AJA-6860, AJA-6845 ve AJA-6888 kayıtlarıdır.
+
+- İş sırası kuralının metni `kurallar/is-sirasi-kurali.md` dosyasındadır.
+- Talep yolu kuralının metni `kurallar/talep-yolu-kurali.md` dosyasındadır.
+- Betik metni yalnız bu iki dosyadan alır.
+- Betik hedefleri Paperclip ajan listesinden alır. Betik yol ya da joker kalıbı kabul etmez.
+- Betik yeni bölümleri dosyanın sonuna ekler.
+- Bölüm dosyada zaten varsa betik o bölümü ikinci kez eklemez. Bu dosya rapora `zaten-var` olarak yazılır.
+- Betik varsayılan olarak deneme kipinde çalışır. Deneme kipi hiçbir dosyayı değiştirmez.
+- Yazmak için `--yaz` bayrağını verin. Betik önce her dosyanın yedeğini alır.
+- Yol denetimi, yedek ve güvenli yazma `bekleme_kurali_ekle.py` betiğinden aynen gelir.
+
+Deneme kipini şöyle çalıştırın:
+
+```bash
+python3 -I paperclip/kesin_kurallar_ekle.py --fark
+```
+
+Testleri şöyle çalıştırın:
+
+```bash
+python3 -I -B -m unittest discover -s paperclip/tests -p test_kesin_kurallar_ekle.py
+```
+
 ## Ajan maliyet raporu
 
 `python3 -I paperclip/maliyet/maliyet_raporu.py` son 7 günü raporlar.
