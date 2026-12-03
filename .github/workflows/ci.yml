@@ -45,6 +45,10 @@ jobs:
         run: python3 -I -B -m unittest discover -s klasor-denetimi/tests
       - name: Handoff tool tests
         run: python3 -I -B -m unittest discover -s devir/tests
+      - name: Handoff gate patch tests
+        run: |
+          node --version
+          python3 -I -B -m unittest discover -s paperclip/devir_kapisi/tests -v
 
   test-zayiflatma:
     if: github.event_name == 'pull_request'
