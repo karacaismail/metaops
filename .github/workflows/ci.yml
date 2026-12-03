@@ -31,6 +31,8 @@ jobs:
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekle.py
       - name: Workspace cleanup tests
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_kapanis_temizligi.py
+      - name: Legacy cost repair tests
+        run: node --test paperclip/tests/legacy_maliyet_duzelt.test.cjs paperclip/tests/legacy_maliyet_paket.test.mjs
       - name: Paperclip cost report tests
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_maliyet_raporu.py
       - name: Instruction generator tests

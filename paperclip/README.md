@@ -127,6 +127,61 @@ Testleri şöyle çalıştırın:
 python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekle.py
 ```
 
+## Legacy maliyet kaydı düzeltmesi
+
+Bu bölüm AJA-6344 işinde eklendi. Bulgu AJA-6265 kaydındadır.
+
+### Sorun
+
+Paperclip her çalışmanın maliyetini bir kayda yazar. Bazı çalışmalar kesilir. Kesilen çalışmanın son kullanım bilgisi hiç gelmez.
+
+Paperclip 2026.1117.0 bu durumda 10 dakika bekler. Süre dolunca bilinen kullanımı kayda yazar. Paperclip bunu yalnız `native` çalışmalarda yapar.
+
+Bizim ajanlarımız `legacy` kipinde çalışır. Kesilen `legacy` çalışma hiç kayda geçmez. Çalışmanın bütçe ayırması da açık kalır.
+
+### Betik ne yapar?
+
+`legacy_maliyet_duzelt.cjs` betiği tek seferlik bir düzeltmedir.
+
+1. Betik takılı `legacy` çalışmaları bulur. Çalışma en az 10 dakika önce bitmiş olmalıdır.
+2. Betik her çalışmaya bir işaret koyar. İşaret "kullanım bilgisi alınamadı" anlamına gelir.
+3. Paperclip işaretli çalışmayı kendi koduyla kayda yazar. Ayırmayı da aynı anda kapatır.
+4. Betik, çalışması zaten kapanmış açık ayırmaları da kapatır.
+
+İşaretli çalışmada `accountingManualRepair` alanı bulunur. Bu alan düzeltmenin kaynağını gösterir.
+
+### Nasıl çalıştırılır?
+
+Betik varsayılan olarak yalnız okur. Veriye yazmaz. Ne yapacağını ekrana yazar.
+
+```bash
+node paperclip/legacy_maliyet_duzelt.cjs
+```
+
+Veriye yazmak için `--uygula` seçeneği gerekir. Canlı veride bu adımı yalnız DevOps yapar. DevOps bu adımı onaydan sonra yapar.
+
+```bash
+node paperclip/legacy_maliyet_duzelt.cjs --uygula
+```
+
+`--bekleme-dk` seçeneği bekleme süresini uzatır. Değer en az 10 olur.
+
+### Testler
+
+Betiğin testleri sahte bir veritabanıyla çalışır:
+
+```bash
+node --test paperclip/tests/legacy_maliyet_duzelt.test.cjs
+```
+
+Paket testi yerel Paperclip paketinin kendi kodunu dener. Test paketi değiştirmez. Test geçici bir veritabanı açar. Canlı veritabanına dokunmaz. Paket yoksa test atlanır.
+
+```bash
+node --test paperclip/tests/legacy_maliyet_paket.test.mjs
+```
+
+Paketteki hata bilinen hata olarak işaretlidir. Paket hatayı düzeltirse bu test geçer. O zaman işaret kaldırılır.
+
 ## Ajan maliyet raporu
 
 `python3 -I paperclip/maliyet/maliyet_raporu.py` son 7 günü raporlar.
