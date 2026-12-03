@@ -1,0 +1,28 @@
+diff --git a/tests/test_stok.py b/tests/test_stok.py
+index 1111111..2222222 100644
+--- a/tests/test_stok.py
++++ b/tests/test_stok.py
+@@ -4,9 +4,3 @@ import unittest
+ class StokTest(unittest.TestCase):
+     def test_ekle(self):
+         self.assertEqual(1, 1)
+-
+-    def test_cikar(self):
+-        self.assertEqual(0, 0)
+-
+-    async def test_sayim(self):
+-        self.assertTrue(True)
+diff --git a/web/tests/sepet.spec.ts b/web/tests/sepet.spec.ts
+index 1111111..2222222 100644
+--- a/web/tests/sepet.spec.ts
++++ b/web/tests/sepet.spec.ts
+@@ -1,9 +1,5 @@
+ import { test, expect } from '@playwright/test';
+ 
+ test('sepet boş', async ({ page }) => {
+   expect(1).toBe(1);
+ });
+-
+-test('sepete ürün eklenir', async ({ page }) => {
+-  expect(2).toBe(2);
+-});

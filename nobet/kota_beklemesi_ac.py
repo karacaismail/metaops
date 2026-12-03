@@ -60,11 +60,11 @@ def parse_date(value):
     return date if date.tzinfo is not None else None
 
 
-def company_agents(company):
+def company_agents(company, *, reader=read):
     if not valid_id(company):
         raise RuntimeError("Paperclip şirket kimliği doğrulanamadı.")
     entries = {}
-    for agent in read(f"/companies/{company}/agents", list):
+    for agent in reader(f"/companies/{company}/agents", list):
         if (not isinstance(agent, dict) or agent.get("companyId") != company
                 or not valid_id(agent.get("id")) or not isinstance(agent.get("name"), str)):
             raise RuntimeError("Paperclip ajan kaydı doğrulanamadı.")
@@ -72,9 +72,9 @@ def company_agents(company):
     return entries
 
 
-def agent_runs(company, agent):
+def agent_runs(company, agent, *, reader=read):
     path = f"/companies/{company}/heartbeat-runs?agentId={agent}&limit={RUN_LIMIT}"
-    runs = read(path, list)
+    runs = reader(path, list)
     if not all(run_matches(run, company, agent) for run in runs):
         raise RuntimeError("Çalışma kayıtları ajan ve şirket bilgisiyle eşleşmedi.")
     return runs

@@ -1,0 +1,25 @@
+# Klasör denetimi için örnek izin listesi.
+# Gerçek liste depoya girmez. Gerçek liste şu dosyadadır:
+# /Users/w6x/.config/claude-denetim/klasor-izin.txt
+#
+# Biçim:
+# - Her satırda bir izin vardır: <kök>/<ad>
+# - Kök "ev" ya da "belgeler" olur.
+# - Ad bir desen olabilir. Örneğin ".claude.json.backup.*" yazılabilir.
+# - " # " işaretinden sonrası nottur. Bitiş koşulu buraya yazılır.
+
+# --- ev: /Users/w6x ---
+ev/.config
+ev/.zshrc
+ev/.claude.json.backup.*
+ev/Desktop
+ev/Developer
+ev/Documents
+ev/Downloads
+ev/Library
+
+# --- belgeler: /Users/w6x/Documents ---
+belgeler/.DS_Store
+belgeler/.localized
+belgeler/metaops  # Ana depo.
+belgeler/ornek-aja1234  # AJA-1234 işi kapanınca izin biter.

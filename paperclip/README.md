@@ -126,3 +126,18 @@ Testleri şöyle çalıştırın:
 ```bash
 python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekle.py
 ```
+
+## Ajan maliyet raporu
+
+`python3 -I paperclip/maliyet/maliyet_raporu.py` son 7 günü raporlar.
+Farklı bir aralık için `--days 14` gibi bir değer verin.
+Rapor her ajan için ham ve düzeltilmiş dolar toplamını gösterir.
+Bu tutarlar liste fiyatına dayanan tahminlerdir.
+
+PostgreSQL istemci kitaplığı `libpq` sistemde bulunmalıdır.
+Gerekirse `PAPERCLIP_LIBPQ` değişkenine kitaplığın tam yolunu verin.
+Kitaplık, sunucu ayarlarını `PGHOST`, `PGPORT`, `PGDATABASE` ve `PGUSER` değişkenlerinden okur.
+Parola gerekiyorsa mevcut `.pgpass` dosyasını kullanın.
+Araç veritabanını salt okuma kipinde açar.
+
+Birim testi için `python3 -I -B -m unittest discover -s paperclip/tests -p test_maliyet_raporu.py` komutunu çalıştırın.

@@ -1,0 +1,12 @@
+    it.skip('a', () => {})
+xit('a', () => {})
+xdescribe('a', () => {})
+test.describe.skip('a', () => {})
+test.fixme('a', async () => {})
+        self.skipTest('yok')
+    pytest.skip('yok')
+@pytest.mark.skipif(True, reason='x')
+@pytest.mark.xfail
+@unittest.skipIf(True, 'x')
+    raise unittest.SkipTest('x')
+	t.Skip("yok")

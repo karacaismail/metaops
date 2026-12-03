@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Commit, PR, birleştirme, CI ve CD kuralları",
-    "version": "1.2.7",
+    "version": "1.2.9",
     "status": "Kullanıcı 29 Kasım 2026 Pazar günü onayladı",
     "written_at": "29 Kasım 2026 Pazar günü, saat 12:40",
     "purpose": "Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.",
@@ -45,7 +45,9 @@
       "1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.",
       "1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.",
       "1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.",
-      "1.2.7 (AJA-4366): K-22 kuralı eklendi. Betik `BIRLESTIRME_PR_KAYITLARI` değişkeni olmadan çalışırsa yazar kaydını okuyamaz. Bu durumda betik K-18 vermez. Betik değişkenin adını yazar. Komutu çalıştıran ajan komutu değişkenle yeniden çalıştırır. İş RTE'ye gitmez. Kayıt dosyası okunamazsa karar yine K-18 olur. Kilit AJA-4345 işinde bildirildi."
+      "1.2.7 (AJA-6318): \"Birleşme adımı\" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.",
+      "1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın \"Gereksinim:\" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.",
+      "1.2.9 (AJA-4366): K-22 kuralı eklendi. Betik `BIRLESTIRME_PR_KAYITLARI` değişkeni olmadan çalışırsa yazar kaydını okuyamaz. Bu durumda betik K-18 vermez. Betik değişkenin adını yazar. Komutu çalıştıran ajan komutu değişkenle yeniden çalıştırır. İş RTE'ye gitmez. Kayıt dosyası okunamazsa karar yine K-18 olur. Kilit AJA-4345 işinde bildirildi."
     ]
   },
   "root_cause": {
@@ -412,6 +414,8 @@
           ".github/**",
           ".propr/**",
           "birlestirme/pr_karar.py",
+          "birlestirme/pr_kayit_uret.py",
+          "birlestirme/gecis-listesi.json",
           "birlestirme/kurallar.json"
         ],
         "risky_paths_by_repository": {
@@ -542,6 +546,22 @@
       "Sonra en çok işi açan PR gelir.",
       "Sonra en eski hazır PR gelir."
     ]
+  },
+  "merge_step": {
+    "rules": [
+      "K-13",
+      "K-14",
+      "K-15"
+    ],
+    "owner": "committer",
+    "steps": [
+      "Committer dalı `git merge origin/<hedef dal>` ile günceller ve gönderir. Dal güncelse bu iş atlanır. Çakışma çıkarsa PR yazara döner (K-02).",
+      "Committer `gh pr checks <numara> --repo <sahip/depo> --watch --fail-fast` komutuyla birleşmiş hâlin denetimini bekler. Sonuç kırmızıysa PR yazara döner (K-03).",
+      "Committer PR'ı birleştirir. K-13 kuralında birleştirmeyi ProPR yapar. K-14 ve K-15 kuralında `gh pr merge` kullanılır.",
+      "Committer hedef dalın CI sonucunu denetler: `pr_karar.py ana-ci <sahip/depo> --pr <numara>`. Komut birleşme commit'inin bütün denetimleri bitene kadar bekler. Sonuç kırmızıysa geri alma PR'ı açar (K-16).",
+      "Committer sürüm notu satırını ekler. Ürün PR'ında pano kaydını da yazar. Kayıt PR'ın \"Gereksinim:\" satırından üretilir."
+    ],
+    "after_merge": "Birleşmeden sonra ayrı iş açılmaz. Birleşmiş PR için karar K-19 olur ve iş yoktur."
   },
   "ci_rules": [
     {
@@ -946,6 +966,8 @@
       ".github/**",
       ".propr/**",
       "birlestirme/pr_karar.py",
+      "birlestirme/pr_kayit_uret.py",
+      "birlestirme/gecis-listesi.json",
       "birlestirme/kurallar.json"
     ],
     "risky_paths_by_repository": {
@@ -978,6 +1000,11 @@
       "atonota/corecore-web",
       "atonota/safeboard"
     ],
+    "board_repositories": [
+      "atonota/corecore",
+      "atonota/corecore-web"
+    ],
+    "board_repositories_note": "Bu depolarda birleşme adımının 5. işi frappesetup panosundaki kaydı da yazar (P-1, AJA-6318).",
     "propr_merge_access": "pending",
     "propr_merge_access_note": "ProPR birleştirme izni betiğe bağlanınca bu değer \"ready\" olur. O zamana kadar K-15 kuralı çalışır.",
     "max_branch_updates_per_repository": 5,

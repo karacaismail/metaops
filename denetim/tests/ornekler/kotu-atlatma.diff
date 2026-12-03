@@ -1,0 +1,37 @@
+diff --git a/tests/test_fatura.py b/tests/test_fatura.py
+index 1111111..2222222 100644
+--- a/tests/test_fatura.py
++++ b/tests/test_fatura.py
+@@ -1,8 +1,11 @@
+ import unittest
++import pytest
+ 
+ 
+ class FaturaTest(unittest.TestCase):
++    @unittest.skip("sonra bakarız")
+     def test_kdv(self):
+         self.assertEqual(18, 18)
+ 
++    @pytest.mark.skip(reason="yavaş")
+     def test_toplam(self):
+         self.assertEqual(2, 2)
+diff --git a/web/tests/sepet.spec.ts b/web/tests/sepet.spec.ts
+index 1111111..2222222 100644
+--- a/web/tests/sepet.spec.ts
++++ b/web/tests/sepet.spec.ts
+@@ -1,5 +1,5 @@
+ import { test, expect } from '@playwright/test';
+ 
+-test('sepet boş', async ({ page }) => {
++test.skip('sepet boş', async ({ page }) => {
+   expect(1).toBe(1);
+ });
+diff --git a/web/tests/odeme.test.js b/web/tests/odeme.test.js
+index 1111111..2222222 100644
+--- a/web/tests/odeme.test.js
++++ b/web/tests/odeme.test.js
+@@ -1,3 +1,3 @@
+-describe('ödeme', () => {
++describe.only('ödeme', () => {
+   it('çalışır', () => {});
+ });

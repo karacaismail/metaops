@@ -105,6 +105,42 @@ class DutyTests(DutyCase):
         load_opener.assert_not_called()
         self.assertIn("DİKKAT: Ajan açma adımı atlandı.", out.getvalue())
 
+    def test_pool_can_report_after_more_than_five_seconds(self):
+        class DelayedPool:
+            def wait(process, timeout=None):
+                if timeout is None:
+                    return -9
+                if timeout < 12:
+                    raise subprocess.TimeoutExpired("pool_step", timeout)
+                self.mod.pool_step({})
+                return 0
+
+            pid = 42
+            returncode = None
+
+        out = io.StringIO()
+        with patch.dict(os.environ, {"NOBET_HESAPLAR": "02"}), \
+                patch.object(self.mod.subprocess, "Popen", return_value=DelayedPool()), \
+                patch.object(self.mod.os, "killpg"), contextlib.redirect_stdout(out):
+            result = self.mod.run_step("pool_step", time.monotonic() + 60)
+
+        self.assertTrue(result)
+        self.assertIn("Hesap 02 açık.", out.getvalue())
+
+    def test_release_step_reports_high_load_without_waiting(self):
+        out = io.StringIO()
+        pgrep = subprocess.CompletedProcess([], 1)
+        with patch.object(self.mod.subprocess, "run", return_value=pgrep), \
+                patch.object(self.mod.pc, "load_average", return_value=62), \
+                patch.object(self.mod.pc, "load_limit", return_value=36), \
+                patch.object(self.mod.pc.time, "sleep") as sleep, \
+                patch.object(self.mod, "load") as load_opener, contextlib.redirect_stdout(out):
+            self.mod.release_step({})
+
+        self.assertIn("DİKKAT: Ajan açma adımı atlandı. Yük yüksek.", out.getvalue())
+        sleep.assert_not_called()
+        load_opener.assert_not_called()
+
     def test_high_load_stops_mutations_and_reports_pool(self):
         self.check_step_timeouts(high_load=True)
 
@@ -163,14 +199,17 @@ class DutyTests(DutyCase):
             "cap_step", "cards_step", "release_step", "dead_run_step", "pool_step",
         ])
         self.assertIn(2, killed)
-        self.assertIn(3, killed)
+        if high_load:
+            self.assertNotIn(3, killed)
+        else:
+            self.assertIn(3, killed)
         self.assertNotIn(5, killed)
         post.assert_not_called()
         self.assertIn("DİKKAT: Kart adımı atlandı.", out)
         self.assertIn("Hesap 02 açık.", out)
         self.assertIn("Nöbet bitti.", out)
         if high_load:
-            self.assertIn("Yük yüksek. Yükün düşmesi bekleniyor.", out)
+            self.assertIn("DİKKAT: Ajan açma adımı atlandı. Yük yüksek.", out)
 
     def test_sigterm_stops_and_reaps_current_process(self):
         class StepProcess:

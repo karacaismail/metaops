@@ -1,0 +1,31 @@
+diff --git a/tests/test_iade.py b/tests/test_iade.py
+new file mode 100644
+index 0000000..3b18e51
+--- /dev/null
++++ b/tests/test_iade.py
+@@ -0,0 +1,6 @@
++import unittest
++
++
++class IadeTest(unittest.TestCase):
++    def test_iade_tutari(self):
++        self.assertEqual(5, 5)
+diff --git a/tests/test_stok.py b/tests/test_stok.py
+index 1111111..2222222 100644
+--- a/tests/test_stok.py
++++ b/tests/test_stok.py
+@@ -4,3 +4,6 @@ import unittest
+ class StokTest(unittest.TestCase):
+     def test_ekle(self):
+         self.assertEqual(1, 1)
++
++    def test_bos_stok(self):
++        self.assertEqual(0, 0)
+diff --git a/src/iade.py b/src/iade.py
+new file mode 100644
+index 0000000..4444444
+--- /dev/null
++++ b/src/iade.py
+@@ -0,0 +1,2 @@
++def iade_tutari():
++    return 5

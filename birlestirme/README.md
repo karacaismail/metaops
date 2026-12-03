@@ -209,7 +209,9 @@ python3 -I -m unittest discover -s birlestirme/tests
 
 RTE, sürümü devreye almadan önce açık PR'ların yazar kayıtlarını hazırlar.
 PR, bir dalı ana dala alma isteğidir.
-RTE kayıt dosyasının yolunu `BIRLESTIRME_PR_KAYITLARI` değişkenine verir.
+Betik varsayılan olarak `~/.config/metaops/birlestirme/pr-kayitlari.json` dosyasını okur.
+RTE başka bir yol için `BIRLESTIRME_PR_KAYITLARI` değişkenini ayarlar.
+Başka bir yol verilirse bu yol kökten başlamalıdır.
 RTE dosyayı çalışma dalının dışında tutar.
 RTE dosyayı PR yazarının değiştiremeyeceği bir yerde tutar.
 Kayıt dosyası şu biçimi kullanır:
@@ -218,7 +220,8 @@ Kayıt dosyası şu biçimi kullanır:
 {
   "sahip/depo#123": {
     "issue_id": "Paperclip iş kimliği",
-    "author_agent_id": "Yazar ajanın kimliği"
+    "author_agent_id": "Yazar ajanın kimliği",
+    "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   },
   "ci_inputs": {
     "sahip/depo": ["scripts/ci/**", "checks/runner.py"]
@@ -235,7 +238,78 @@ Betik yazar kaydı eksikse K-18 kararı verir.
 `BIRLESTIRME_PR_KAYITLARI` değişkeni hiç yoksa betik K-22 kararı verir.
 Bu durumda komutu çalıştıran ajan komutu değişkenle yeniden çalıştırır.
 Team SAFe RTE kaydı inceler.
+
+Kayıttaki `head` alanı PR'ın son commit'i olmalıdır.
+Tek istisna dal güncellemesidir.
+Sonraki commit'ler yalnız hedef dalı PR dalına alıyorsa kayıt geçerli kalır.
+Örneğin yazar `git merge origin/main` çalıştırır ve çakışma çıkmaz.
+Betik bu durumu dört koşulla doğrular:
+
+- Kayıttaki `head`, PR'ın son commit'inin atasıdır.
+- Aradaki her commit'in mesajı K-11 kuralındaki dal güncellemesi kalıbına uyar.
+- Alınan commit hedef dalın üzerindedir.
+- Birleşme, dalın kendi işini dosya dosya aynı bırakır. Hedef dal bu dosyalara dokunmamıştır.
+
+Bir koşul tutmazsa karar K-18 kalır.
+Örneğin çakışma çözümü kod değiştirir ve kaydı düşürür.
+Betik GitHub'ı okuyamazsa da karar K-18 kalır.
+Bu durumda yazar yeni `PR-YAZAR` satırı yazmaz. RTE kaydı yeniden üretmez.
+`pr_kayit_uret.py` eski `head` değerli kaydı dosyada tutar.
+Committer takımından bir yazarın kabulü yine son commit için aranır.
 Bu kayıt geçişte açık geri alma PR'ları için de gerekir.
+
+### Yazar kaydını üretin
+
+RTE, Paperclip için salt okunur bir erişim kullanır.
+Betik bu erişimi `PAPERCLIP_READ_ONLY_API_KEY` değişkeninden alır.
+Salt okunur erişim yoksa RTE en dar yetkiyi belirler.
+
+RTE, var olan kayıt dosyasını betiğe verir.
+İlk kullanımda RTE dosyayı `{}` ile başlatabilir.
+RTE, her çalıştırmada kapsamdaki bütün depoları verir.
+Betik yazar kayıtlarını baştan üretir.
+Betik `ci_inputs` ve `check_aliases` bölümlerini korur.
+
+```bash
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo
+```
+
+Betik iş numarasını PR açıklamasından veya dal adından okur.
+Betik geçerli yazar yorumunu işin şu anki atanmış ajanından kabul eder.
+Yazar işi devrettiyse betik iş geçmişindeki atamalara bakar.
+Betik, yazarın yorum anında veya daha önce işe atandığını doğrular.
+Betik yalnız aynı şirkete ait iş açma ve güncelleme olaylarını sayar.
+Betik gerekli iş geçmişini okuyamazsa PR için yazar kaydı üretmez.
+Betik aynı PR için doğrulanan iki ayrı yazar iddiasını kayda almaz.
+RTE, yeni commit veya yazar kanıtı geldiğinde kaydı yeniden üretir.
+Betik bağlantı hatasında mevcut dosyayı korur.
+RTE bu hatayı giderip kaydı yeniden üretir.
+
+### Geçiş listesini bir kez üretin
+
+RTE ayrı bir komutla geçiş listesini üretir.
+
+```bash
+python3 -I birlestirme/pr_kayit_uret.py sahip/depo --transition
+```
+
+Betik açık PR'ları GitHub'dan alır.
+Betik yazar kaydını ve Paperclip'teki iş geçmişini doğrular.
+Yazar Committer ise betik PR'ı listeye almaz.
+Bir Committer bağlı işte çalıştıysa betik PR'ı listeye almaz.
+Betik geçmişi doğrulayamazsa PR'ı listeye almaz.
+Betik var olan geçiş listesinin üzerine yazmaz.
+SecOps veya diğer takımın Committer'ı listeyi denetler.
+Liste değişikliği bir Paperclip işi ister. SecOps önce o işi inceler.
+
+Betik varsayılan olarak `~/.config/metaops/birlestirme/gecis-listesi.json` dosyasını okur.
+RTE başka bir yol için `BIRLESTIRME_GECIS_LISTESI` değişkenini ayarlar.
+RTE geçiş listesini yazarken `--transition` seçeneğini kullanır.
+RTE bu seçeneğe yol vermezse üretim betiği de aynı yolu kullanır.
+RTE listeyi Git deposunun dışında tutar.
+PR'ın tam commit kodu listedeki kodla eşleşirse betik 1.0.4 karar yolunu kullanır.
+Bu yolda SecOps kapısı ve ana dal denetimi için mevcut korumalar sürer.
+Liste eksikse, okunamazsa, bozuksa veya commit kodu değişirse betik 1.1.0 yolunu kullanır.
 
 ### Ajan talimatlarına eklenecek metin
 

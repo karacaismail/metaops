@@ -9,7 +9,6 @@ Tasarım AJA-4267 işindedir. Yetki kararı AJA-4268 işindedir.
 - `nobet.py` nöbetin giriş betiğidir.
 - `baglanti_karti_reddet.py` gereksiz "Connect Anthropic" kartını reddeder.
 - `kota_beklemesi_ac.py` Paperclip'in beklettiği ajanları açar.
-- `../orkestrator/olu_calisma_kapat.cjs` ölü çalışma kayıtlarını kapatır. Nöbet bu dosyayı yalnız veritabanı adresi varsa çağırır. İkinci kopya yoktur.
 - `paperclip_baglanti.py` ortak bağlantı kodunu tutar.
 - `tests/` klasöründe testler ve sahte Paperclip vardır.
 
@@ -37,7 +36,13 @@ Nöbet varsayılan olarak en çok 450 saniye ayırır. Her adımın ayrı sını
 | Kart | 90 saniye |
 | Ajan açma | 210 saniye |
 | Ölü çalışma | 120 saniye |
-| Hesap havuzu | 5 saniye |
+| Hesap havuzu | 30 saniye |
+
+Nöbet, hesap havuzu için kalan sürenin dörtte birini ayırır.
+Ayrılan süre en çok 30 saniyedir.
+Yük sınırına ulaşınca nöbet ajan açma adımını hemen atlar.
+Nöbet atlama nedenini yazar.
+
 
 Toplam süre azalırsa nöbet adımlara daha az süre verir.
 Süre dolarsa nöbet adımı kapatır ve bir uyarı yazar.
@@ -89,12 +94,13 @@ Oran sınırdaysa ve hesap açıksa nöbet "DİKKAT" yazar.
 Bu adım veritabanı adresi istemez. Adım Paperclip API ile yalnız okur. Adım hiçbir kaydı iptal etmez ve değiştirmez.
 
 1. Nöbet canlı çalışma listesini okur. Adres `/companies/<şirket>/live-runs` adresidir.
-2. Nöbet yalnız "running" durumundaki kayıtlara bakar.
-3. Nöbet yalnız `OLU_CALISMA_MIN_SANIYE` kadar eski kayıtlara bakar.
-4. Nöbet her kaydın süreç numarasını okur. Adres `/heartbeat-runs/<çalışma>` adresidir.
-5. Nöbet sürecin bu makinede çalışıp çalışmadığına bakar.
-6. Süreç yoksa nöbet "DİKKAT" yazar. Satırda ajanın adı ve çalışmanın kimliği yazar.
-7. Ölü kayıt yoksa nöbet "Ölü çalışma kaydı yok." yazar.
+2. Canlı liste dolarsa nöbet her ajanın çalışma listesini de okur.
+3. Nöbet yalnız "running" durumundaki kayıtlara bakar.
+4. Nöbet yalnız `OLU_CALISMA_MIN_SANIYE` kadar eski kayıtlara bakar.
+5. Nöbet her kaydın süreç numarasını okur. Adres `/heartbeat-runs/<çalışma>` adresidir.
+6. Nöbet sürecin bu makinede çalışıp çalışmadığına bakar.
+7. Süreç yoksa nöbet "DİKKAT" yazar. Satırda ajanın adı ve çalışmanın kimliği yazar.
+8. Ölü kayıt yoksa nöbet "Ölü çalışma kaydı yok." yazar.
 
 Adımın süre sınırı vardır. Adım hata verirse nöbetin diğer adımları yine çalışır.
 
@@ -104,10 +110,10 @@ Paperclip'in iptal çağrısı sürecin öldüğünü iptal anında doğrulamaz.
 
 ### Nöbet başka ne zaman "DİKKAT" yazar?
 
-- Canlı liste 50 kayıtla doluysa nöbet "DİKKAT" yazar. Paperclip bu listede en çok 50 kayıt verir. Dolu liste eksik olabilir. Nöbet bazı çalışmaları görmemiş olabilir.
+- Bir ajanın listesi 1.000 kayıtla dolarsa nöbet "DİKKAT" yazar. Bu liste eksik olabilir. Nöbet diğer ajanları da denetler.
 - Eski bir "running" kaydında süreç numarası yoksa nöbet "DİKKAT" yazar. Nöbet bu kaydı denetleyemez.
 - Paperclip başka bir makinedeyse nöbet "DİKKAT" yazar. Süreç numarası yalnız aynı makinede anlam taşır.
-- Liste okunamazsa nöbet "DİKKAT" yazar.
+- Nöbet listenin tamamını okuyamazsa "DİKKAT" yazar.
 
 ### Ölü kaydı kim, nasıl kapatır?
 
@@ -116,12 +122,6 @@ Paperclip'in iptal çağrısı sürecin öldüğünü iptal anında doğrulamaz.
 3. Yönetim operatörü önce sürecin gerçekten öldüğüne bakar. Örneğin `ps -p <süreç numarası>` komutu boş dönmelidir.
 4. Yönetim operatörü sonra Paperclip'te o çalışmanın sayfasını açar ve çalışmayı iptal eder.
 5. Paperclip sunucusu yeniden açılırsa `paperclip/run.sh` ölü kayıtları kendisi kapatır. Bu kuralın adı L-1'dir. Ayrıntı `../paperclip/README.md` dosyasındadır.
-
-### Eski yol: veritabanı adresi varsa
-
-`PAPERCLIP_DB_URL` doluysa nöbet eski yolu kullanır. Nöbet o zaman `olu_calisma_kapat.cjs --apply` komutunu çalıştırır. Bu komut ölü kaydı iptal eder. Nöbet kapatılan her kaydı günlüğe yazar.
-
-Ajan ortamında bu adres yoktur. Bu yüzden nöbet ajan ortamında yalnız okur ve uyarır. Adresi günlüğe ve komut satırına yazmayın.
 
 ## Yetki ve güvenlik
 

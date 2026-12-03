@@ -3,13 +3,19 @@
 import json, os, signal, sys, time
 
 rec = os.environ.get("FAKE_RECORD")
+girdi = None
+if os.environ.get("FAKE_READ_STDIN") == "1":
+    girdi = sys.stdin.read()
 if rec:
     with open(rec, "a") as fh:
         fh.write(json.dumps({
             "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
+            "stdin": girdi,
             "args": sys.argv[1:],
             "pid": os.getpid(),
             "memory_key_in_env": "MEMORY_API_KEY" in os.environ,
+            "cwd": os.getcwd(),
+            "disable_claude_mds": os.environ.get("CLAUDE_CODE_DISABLE_CLAUDE_MDS"),
         }) + "\n")
 
 if sys.argv[1:2] in (["--version"], ["-v"]):
@@ -17,6 +23,11 @@ if sys.argv[1:2] in (["--version"], ["-v"]):
     sys.exit(0)
 
 scenario = os.environ.get("FAKE_SCENARIO", "ok")
+# FAKE_DOLU_HESAPLAR="02 03": the limit scenario applies only to these accounts; others succeed.
+dolu_hesaplar = os.environ.get("FAKE_DOLU_HESAPLAR")
+hesap = os.path.basename(os.environ.get("CLAUDE_CONFIG_DIR") or "01")
+if dolu_hesaplar is not None and scenario.startswith("limit") and hesap not in dolu_hesaplar.split():
+    scenario = "ok"
 delay = float(os.environ.get("FAKE_SLEEP", "0"))
 
 def emit(obj):
@@ -34,7 +45,7 @@ if scenario in {"result_then_hang", "error_then_hang", "result_then_init", "resu
     time.sleep(60)
     sys.exit(0)
 
-emit({"type": "system", "subtype": "init", "session_id": "s1"})
+emit({"type": "system", "subtype": "init", "session_id": "s1" if dolu_hesaplar is None else "s-" + hesap})
 dolu = os.environ.get("FAKE_DOLU_WRITE")  # "path=epoch": another run marks the account meanwhile
 if dolu:
     yol, deger = dolu.rsplit("=", 1)
@@ -60,6 +71,16 @@ if scenario == "text_mentions_limit":
     emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Note: usage limit reached on the vendor API."}]}})
     emit({"type": "result", "subtype": "success", "is_error": False, "result": "done"})
     sys.exit(0)
+if scenario.startswith("limit_synthetic:"):
+    # The real CLI prints a synthetic assistant message before the limit result.
+    metin = scenario[len("limit_synthetic:"):]
+    emit({"type": "assistant", "message": {"model": "<synthetic>", "content": [{"type": "text", "text": metin}]}})
+    emit({"type": "result", "subtype": "success", "is_error": True, "result": metin})
+    sys.exit(1)
+if scenario.startswith("limit_after_work:"):
+    emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Dosyayi okuyorum."}]}})
+    emit({"type": "result", "subtype": "success", "is_error": True, "result": scenario[len("limit_after_work:"):]})
+    sys.exit(1)
 if scenario.startswith("limit:"):
     emit({"type": "result", "subtype": "success", "is_error": True, "result": scenario[len("limit:"):]})
     sys.exit(1)

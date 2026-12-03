@@ -1,0 +1,38 @@
+diff --git a/src/odeme.py b/src/odeme.py
+index 1111111..2222222 100644
+--- a/src/odeme.py
++++ b/src/odeme.py
+@@ -1,4 +1,3 @@
+ def tutar():
+-    return 1
+-
+-def test_yardimci():
++    return 2
+diff --git a/docs/notlar.md b/docs/notlar.md
+deleted file mode 100644
+index 1111111..0000000
+--- a/docs/notlar.md
++++ /dev/null
+@@ -1 +0,0 @@
+-Eski not: test.skip kullanmayın.
+diff --git a/README.md b/README.md
+index 1111111..2222222 100644
+--- a/README.md
++++ b/README.md
+@@ -1 +1,2 @@
+ # Proje
++Testi atlamak için it.skip yazmayın.
+diff --git a/tests/test_eski.py b/tests/test_yeni_ad.py
+similarity index 90%
+rename from tests/test_eski.py
+rename to tests/test_yeni_ad.py
+index 1111111..2222222 100644
+--- a/tests/test_eski.py
++++ b/tests/test_yeni_ad.py
+@@ -1,4 +1,4 @@
+ import unittest
+-class EskiTest(unittest.TestCase):
+-    def test_bir(self):
++class EskiTest(unittest.TestCase):
++    def test_bir(self):
+         self.assertTrue(True)

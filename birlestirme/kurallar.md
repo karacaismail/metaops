@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.7. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.9. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -353,6 +353,8 @@ Riskli yol listesini System Architect ve SecOps genişletir.
 - `.github/**`
 - `.propr/**`
 - `birlestirme/pr_karar.py`
+- `birlestirme/pr_kayit_uret.py`
+- `birlestirme/gecis-listesi.json`
 - `birlestirme/kurallar.json`
 
 #### Yalnız `atonota/corecore` deposunda riskli yollar
@@ -472,6 +474,30 @@ Bu kural şu koşulda çalışır:
 - ProPR 60 dakika içinde 3 kez birleştiremedi.
 
 Committer PR'ı `gh pr merge --merge` komutuyla birleştirir ve RTE'ye bildirir.
+
+### Birleşme adımı
+
+Bu bölüm K-13, K-14 ve K-15 kuralları için geçerlidir. Karar betiği bu kurallarda tek bir adım yazar. Adımın sahibi Committer olur. Adım karar çıktısında `steps` alanındadır.
+
+Committer beş işi tek çalışmada bu sırayla yapar:
+
+1. Committer dalı `git merge origin/<hedef dal>` ile günceller ve gönderir. Dal güncelse bu iş atlanır. Çakışma çıkarsa Committer durur. PR yazara döner (K-02).
+2. Committer `gh pr checks <numara> --repo <sahip/depo> --watch --fail-fast` komutuyla birleşmiş hâlin denetimini bekler. Sonuç yeşil olmalıdır. Sonuç kırmızıysa Committer durur. PR yazara döner (K-03).
+3. Committer PR'ı birleştirir. K-13 kuralında birleştirmeyi ProPR yapar. K-14 ve K-15 kuralında Committer `gh pr merge` komutunu kullanır. Dal 1. işte güncellendiyse komuttaki commit kodu yeni son commit olur.
+4. Committer hedef dalın CI sonucunu denetler. Committer `python3 -I /Users/w6x/Documents/metaops/birlestirme/pr_karar.py ana-ci <sahip/depo> --pr <numara>` komutunu çalıştırır. Komut birleşme commit'ini okur. Komut bu commit'in bütün denetimleri bitene kadar bekler. Dalın son koşusuna bakılmaz. Son koşu birleşmeden önceki commit'e ait olabilir. Sonuç kırmızıysa Committer geri alma PR'ı açar (K-16). Sonuç bilinmiyorsa Committer komutu yeniden çalıştırır.
+5. Committer sürüm notu satırını ekler. PR bir ürün deposundaysa Committer pano kaydını da yazar. Bu iş için ayrı iş açılmaz.
+
+Ürün depoları `atonota/corecore` ve `atonota/corecore-web` depolarıdır. Liste `kurallar.json` dosyasındaki `board_repositories` alanındadır. Pano kaydı şöyle yazılır:
+
+1. Karar betiği PR açıklamasındaki "Gereksinim:" satırını okur. Satırın biçimi ürün deposundaki denetimle aynıdır. Örnek: `Gereksinim: G-178`.
+2. Satırda gereksinim varsa Committer pano kaydını yazar. Pano frappesetup deposundaki `src/data/task-board.json` dosyasıdır.
+3. Kalem "Bitti" olacaksa kanıt gerekir. Kanıt birleşme commit'i ve depoda var olan test dosyasıdır. Kanıt yoksa kalem "Sürüyor" kalır.
+4. Satır `Gereksinim: yok, <neden>` ise pano kaydı yazılmaz. Neden adımda görünür.
+5. Geçerli satır yoksa pano kaydı yazılmaz. Committer bu birleşmeyi gereksinim bağı olmayan birleşme olarak sayar.
+
+Birleşmeden sonra ayrı iş açılmaz. Karar betiği birleşmiş PR için K-19 verir. K-19 kararında iş yoktur.
+
+Dal güncellemesi kabulü düşürmez (K-11). Committer dalı erken güncellemez. Dal birleşmeden hemen önce güncellenir.
 
 ### K-16
 
@@ -725,4 +751,6 @@ Diğer her şey aynı kalır:
 - 1.2.4: K-20 kuralı eklendi. Betik önce kendi kopyasını `origin/main` dalıyla karşılaştırır. Kopya gerideyse betik karar vermez. Betik `origin/main` dalını okuyamazsa da karar vermez. İki durumda da iş Team SAFe RTE'ye gider (AJA-3794). Olay AJA-3793 işinde bildirildi.
 - 1.2.5 (AJA-4971): K-09 ve K-21, corecore zamanlayıcı yollarını denetler.
 - 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.
-- 1.2.7 (AJA-4366): K-22 kuralı eklendi. Betik `BIRLESTIRME_PR_KAYITLARI` değişkeni olmadan çalışırsa yazar kaydını okuyamaz. Bu durumda betik K-18 vermez. Betik değişkenin adını yazar. Komutu çalıştıran ajan komutu değişkenle yeniden çalıştırır. İş RTE'ye gitmez. Kayıt dosyası okunamazsa karar yine K-18 olur. Kilit AJA-4345 işinde bildirildi.
+- 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.
+- 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
+- 1.2.9 (AJA-4366): K-22 kuralı eklendi. Betik `BIRLESTIRME_PR_KAYITLARI` değişkeni olmadan çalışırsa yazar kaydını okuyamaz. Bu durumda betik K-18 vermez. Betik değişkenin adını yazar. Komutu çalıştıran ajan komutu değişkenle yeniden çalıştırır. İş RTE'ye gitmez. Kayıt dosyası okunamazsa karar yine K-18 olur. Kilit AJA-4345 işinde bildirildi.

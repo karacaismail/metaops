@@ -17,8 +17,6 @@ One run does five things and then exits:
   4. Reports run records whose process is gone (dead runs, AJA-5024). It reads
      the Paperclip API with a time limit, writes a "DİKKAT" line per dead record
      and cancels nothing: the cancel call cannot verify the process is dead.
-     Only when PAPERCLIP_DB_URL is set it runs the older path instead:
-     orkestrator/olu_calisma_kapat.cjs --apply (AJA-4278), which cancels.
   5. Prints the state of the pool.
 
 The file starts maintenance at most once in ten minutes. A sooner call reports
@@ -48,7 +46,7 @@ import paperclip_baglanti as pc  # noqa: E402
 
 MIN_GAP = 600
 DEFAULT_TOTAL_SECONDS = 450
-POOL_SECONDS = 5
+POOL_SECONDS = 30
 FINISH_SECONDS = 2
 DEFAULT_HAVUZ = os.path.join("~", ".config", "claude-denetim", "paperclip", "claude-havuz")
 LIVE_LIMIT = 50  # Paperclip returns at most this many live runs
@@ -153,7 +151,7 @@ def release_step(state):
     if busy:
         say("DİKKAT: Ajan açma adımı atlandı. Açma betiği zaten çalışıyor.")
         return
-    if not pc.wait_for_load():
+    if not pc.wait_for_load(tries=1):
         say("DİKKAT: Ajan açma adımı atlandı. Yük yüksek.")
         return
     opener = load("kota_beklemesi_ac")
@@ -190,7 +188,7 @@ def report_dead_runs():
     def read(path, expected):
         left = deadline - time.monotonic()
         if left <= 0:
-            raise RuntimeError("Adım süre sınırına ulaştı.")
+            raise TimeoutError
         status, data = pc.get(path, timeout=min(left, 40))
         if status != 200 or not isinstance(data, expected):
             raise RuntimeError("Paperclip kaydı okunamadı (HTTP %s)." % status)
@@ -204,16 +202,32 @@ def report_dead_runs():
 
     live = read("/companies/%s/live-runs" % company, list)
     reported = False
-    if len(live) >= LIVE_LIMIT:
-        reported = True
-        say("DİKKAT: Canlı çalışma listesi %d kayıtla dolu. Liste eksik olabilir. "
-            "Nöbet bazı çalışmaları görmemiş olabilir. Bu durumu nöbet işine yazın." % LIVE_LIMIT)
-    for row in live:
+    seen = set()
+
+    def live_rows():
+        nonlocal reported
+        yield from live
+        if len(live) < LIVE_LIMIT:
+            return
+        agents = runs_api.company_agents(company, reader=read)
+        if any(row.get("agentId") not in agents for row in live):
+            reported = True
+            say("DİKKAT: Nöbet listedeki bazı ajanları okuyamadı. Çalışma listesi eksik olabilir.")
+        for agent, name in agents.items():
+            history = runs_api.agent_runs(company, agent, reader=read)
+            if len(history) >= runs_api.RUN_LIMIT:
+                reported = True
+                say(f"DİKKAT: {name} için liste eksik olabilir. Çalışma listesi doldu.")
+            yield from ({**run, "agentName": name} for run in history if run["status"] == "running")
+
+    for row in live_rows():
         if (not isinstance(row, dict) or row.get("companyId") != company
-                or not runs_api.valid_id(row.get("id")) or not isinstance(row.get("agentName"), str)):
+                or not runs_api.valid_id(row.get("id")) or not runs_api.valid_id(row.get("agentId"))
+                or not isinstance(row.get("agentName"), str)):
             raise RuntimeError("Canlı çalışma kaydı doğrulanamadı.")
-        if row.get("status") != "running" or age(row) < minimum_age:
+        if row["id"] in seen or row.get("status") != "running" or age(row) < minimum_age:
             continue
+        seen.add(row["id"])
         run = read("/heartbeat-runs/%s" % row["id"], dict)
         if (run.get("id") != row["id"] or run.get("companyId") != company
                 or run.get("agentId") != row.get("agentId")):
@@ -233,43 +247,17 @@ def report_dead_runs():
 
 
 def dead_run_step(state):
-    """Report run records whose process is gone. Never raises.
-
-    Without PAPERCLIP_DB_URL the step only reads the API and warns. With it the
-    older script runs and cancels dead records.
-    """
-    if not os.environ.get("PAPERCLIP_DB_URL"):
-        try:
-            reported = report_dead_runs()
-        except (OSError, ValueError, RuntimeError) as err:
-            say("DİKKAT: Ölü çalışma adımı durdu. %s Bu durumu nöbet işine yazın." % str(err)[:160])
-            return
-        if not reported:
-            say("Ölü çalışma kaydı yok.")
-        return
-    script = os.path.join(os.path.dirname(HERE), "orkestrator", "olu_calisma_kapat.cjs")
-    limit = int(os.environ.get("OLU_CALISMA_SURE") or 120)
-    env = dict(os.environ)
-    env.setdefault("OLU_CALISMA_MIN_SANIYE", "180")
+    """Read run records and warn when a process is gone."""
     try:
-        done = subprocess.run([os.environ.get("NOBET_NODE") or "node", script, "--apply"],
-                              capture_output=True, text=True, timeout=limit, env=env)
-    except subprocess.TimeoutExpired:
-        say("DİKKAT: Ölü çalışma adımı %d saniyede bitmedi. Bu durumu nöbet işine yazın." % limit)
+        reported = report_dead_runs()
+    except TimeoutError:
+        say("DİKKAT: Ölü çalışma adımı atlandı. Süre sınırı doldu.")
         return
-    except OSError as err:
-        say("DİKKAT: Ölü çalışma betiği başlamadı: %s. Bu durumu nöbet işine yazın." % str(err)[:160])
+    except (OSError, ValueError, RuntimeError) as err:
+        say("DİKKAT: Ölü çalışma adımı durdu. %s Bu durumu nöbet işine yazın." % str(err)[:160])
         return
-    closed = 0
-    for line in done.stdout.splitlines():
-        if line.startswith("OLU KAYIT KAPANDI"):
-            closed += 1
-            say("Ölü çalışma kaydı kapatıldı: " + line[len("OLU KAYIT KAPANDI"):].strip())
-    for line in done.stderr.splitlines():
-        if line.strip():
-            say("DİKKAT: Ölü çalışma adımı: %s. Bu durumu nöbet işine yazın." % line.strip()[:200])
-    if closed == 0 and done.returncode == 0:
-        say("Kapatılacak ölü çalışma kaydı yok.")
+    if not reported:
+        say("Ölü çalışma kaydı yok.")
 
 
 def pool_step(state):
@@ -335,7 +323,7 @@ def run_step(name, deadline):
         result = child.wait(timeout=max(0, min(limit, deadline - time.monotonic())))
     except BaseException as err:
         if child is not None and child.returncode is None:
-            # Stop Node and any other children before moving on.
+            # Stop the step and any children before moving on.
             try:
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -368,10 +356,11 @@ def run_duty(argv, steps, deadline):
         say("Nöbet başladı.")
         if steps is None:
             names = [name for name in STEP_SETTINGS if name != "pool_step"]
+            pool_reserve = min(POOL_SECONDS, (deadline - time.monotonic()) / 4)
             for index, name in enumerate(names):
                 # Give each later step a chance even when an earlier one uses its budget.
                 later = len(names) - index - 1
-                run_step(name, deadline - FINISH_SECONDS - POOL_SECONDS - later)
+                run_step(name, deadline - FINISH_SECONDS - pool_reserve - later)
         else:
             for step in steps:
                 try:

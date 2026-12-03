@@ -1,0 +1,69 @@
+# Ortak test zayıflatma denetimi (AJA-3271).
+# Denetim PR farkında test silme ya da test atlatma arar. Testleri çalıştırmaz.
+# Sonuç yalnız rapordur. İş sonuç VAR olsa da başarısız olmaz.
+# Karar betiği bu sonucu sonra okuyacak. Bu dosya karar betiğini değiştirmez.
+# Çağıran depo bu dosyayı sabit commit koduyla çağırır ve aynı kodu metaops-ref olarak verir.
+name: Test zayıflatma denetimi
+
+on:
+  workflow_call:
+    inputs:
+      metaops-ref:
+        description: Denetim kodunun alınacağı metaops commit kodu (tam SHA).
+        type: string
+        required: true
+    outputs:
+      sonuc:
+        description: VAR, YOK ya da ATLANDI.
+        value: ${{ jobs.test-zayiflatma.outputs.sonuc }}
+      dosyalar:
+        description: Bulgu olan dosyalar, virgülle ayrılmış.
+        value: ${{ jobs.test-zayiflatma.outputs.dosyalar }}
+      rapor:
+        description: Bütün bulgular, tek satır JSON.
+        value: ${{ jobs.test-zayiflatma.outputs.rapor }}
+
+permissions:
+  contents: read
+
+jobs:
+  test-zayiflatma:
+    name: test-zayiflatma
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sonuc: ${{ steps.denetim.outputs.sonuc || steps.atla.outputs.sonuc }}
+      dosyalar: ${{ steps.denetim.outputs.dosyalar }}
+      rapor: ${{ steps.denetim.outputs.rapor }}
+    steps:
+      - name: PR kodunu al
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: pr
+          persist-credentials: false
+      - name: Denetim kodunu al
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: karacaismail/metaops
+          ref: ${{ inputs.metaops-ref }}
+          path: .metaops-denetim
+          persist-credentials: false
+      - name: PR farkını çıkar
+        if: github.event_name == 'pull_request'
+        env:
+          TABAN: ${{ github.event.pull_request.base.sha }}
+          UC: ${{ github.event.pull_request.head.sha }}
+        run: git -C pr -c core.quotePath=false diff -M --no-color --no-ext-diff "$TABAN...$UC" > "$RUNNER_TEMP/fark.diff"
+      - name: Test zayıflatma denetimi
+        id: denetim
+        if: github.event_name == 'pull_request'
+        run: python3 -I .metaops-denetim/denetim/zayiflatma_denetimi.py --fark "$RUNNER_TEMP/fark.diff"
+      - name: PR dışı olay
+        id: atla
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "sonuc=ATLANDI" >> "$GITHUB_OUTPUT"
+          echo "Bu olay bir PR değil. Denetim yalnız PR'da çalışır." | tee -a "$GITHUB_STEP_SUMMARY"

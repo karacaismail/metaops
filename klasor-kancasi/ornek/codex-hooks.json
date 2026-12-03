@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch|shell|local_shell|exec_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=/Users/w6x/.local/share/klasor-kancasi/kanca.py; [ -f \"$f\" ] || exit 0; exec /usr/bin/python3 -I -B \"$f\" --ajan codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

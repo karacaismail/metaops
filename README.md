@@ -16,6 +16,7 @@ Bu depo, Paperclip ve ProPR çalışma ortamının taşınabilir araçlarını i
   - Havuz hiçbir `.dolu` dosyasını silmez ve kısaltmaz.
   - `acik_son` alanını yalnız proje sahibinin yeni kararı değiştirir. Bu değişiklik PR ile gelir.
 - `orkestrator/`: Paperclip'i izleyen ve yöneten yardımcı betikler.
+- `denetim/`: PR farkında test silme ya da test atlatma arayan denetim. Denetim yalnız rapor yazar. Ortak iş akışı `.github/workflows/test-zayiflatma.yml` dosyasıdır.
 - `kurulum/canli-kurulum-kurali.md`: Depodaki dosyanın canlı kopyaya nasıl kurulacağını anlatır. Kuralın sahibi Team SAFe RM ajanıdır.
 - `claude-havuz/havuz-ayari-kurali.md`: Hangi hesabın yedek olduğunu ve ne zaman açılacağını anlatır. Kuralın sahibi Team SAFe RTE ajanıdır.
 - `nobet/`: Havuz nöbeti betikleri ve testleri. Ayrıntı `nobet/README.md` dosyasındadır.
@@ -102,6 +103,12 @@ Nöbet betiklerinin testlerini çalıştırmak için:
 
 ```bash
 python3 -I -m unittest discover -s nobet/tests
+```
+
+Test zayıflatma denetiminin testlerini çalıştırmak için:
+
+```bash
+python3 -I -m unittest discover -s denetim/tests
 ```
 
 ## Lisans

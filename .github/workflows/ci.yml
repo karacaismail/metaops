@@ -23,16 +23,32 @@ jobs:
         run: python3 -I -c "import json; json.load(open('birlestirme/kurallar.json', encoding='utf-8'))"
       - name: Decision script tests
         run: python3 -I -m unittest discover -s birlestirme/tests
+      - name: Test weakening check tests
+        run: python3 -I -m unittest discover -s denetim/tests
       - name: Blocker graph tests
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_blocker_graph.py
       - name: Waiting rule tests
         run: python3 -I -B -m unittest discover -s paperclip/tests -p test_bekleme_kurali_ekle.py
+      - name: Workspace cleanup tests
+        run: python3 -I -B -m unittest discover -s paperclip/tests -p test_kapanis_temizligi.py
+      - name: Paperclip cost report tests
+        run: python3 -I -B -m unittest discover -s paperclip/tests -p test_maliyet_raporu.py
       - name: Instruction generator tests
         run: python3 -I -B -m unittest discover -s talimat/tests
       - name: Task template tests
         run: python3 -I -m unittest discover -s gorev-sablonu/tests
       - name: Duty script tests
         run: python3 -I -B -m unittest discover -s nobet/tests
+      - name: Folder hook tests
+        run: python3 -I -B -m unittest discover -s klasor-kancasi/tests
+      - name: Folder audit tests
+        run: python3 -I -B -m unittest discover -s klasor-denetimi/tests
+
+  test-zayiflatma:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/test-zayiflatma.yml
+    with:
+      metaops-ref: ${{ github.event.pull_request.head.sha }}
 
   kimlik-denetimi:
     name: kimlik-denetimi
@@ -62,3 +78,11 @@ jobs:
         run: |
           test -f "$PAPERCLIP_CLAUDE_PARSE_JS"
           python3 -B -m unittest discover -s claude-havuz/tests -v
+      - name: Paperclip Codex ayrıştırıcısını kur
+        run: npm install --ignore-scripts --no-audit --no-fund --prefix "${RUNNER_TEMP}/paperclip-codex-parser" @paperclipai/adapter-codex-local@2026.1117.0
+      - name: Kota geçişi testlerini çalıştır
+        env:
+          PAPERCLIP_CODEX_PARSE_JS: ${{ runner.temp }}/paperclip-codex-parser/node_modules/@paperclipai/adapter-codex-local/dist/server/parse.js
+        run: |
+          test -f "$PAPERCLIP_CODEX_PARSE_JS"
+          python3 -I -B -m unittest discover -s paperclip/kota_gecisi/tests -v

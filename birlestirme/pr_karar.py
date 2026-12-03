@@ -8,6 +8,7 @@ that matched, the work to do and the role that does it. It never returns
 Usage:
   pr_karar.py <owner/repo> [--pr N] [--json]
   pr_karar.py denetim --commits <commits.json> [--mode rapor|durdur]
+  pr_karar.py ana-ci <owner/repo> --pr N
 Needs the gh CLI. The script only reads from GitHub and from the local ProPR API.
 """
 import argparse
@@ -15,6 +16,7 @@ import collections
 import fnmatch
 import json
 import os
+import pwd
 import re
 import subprocess
 import sys
@@ -22,6 +24,11 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime
+
+DEFAULT_DATA_FILES = {
+    "BIRLESTIRME_PR_KAYITLARI": ".config/metaops/birlestirme/pr-kayitlari.json",
+    "BIRLESTIRME_GECIS_LISTESI": ".config/metaops/birlestirme/gecis-listesi.json",
+}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES_FILE = os.environ.get("BIRLESTIRME_KURALLARI", os.path.join(HERE, "kurallar.json"))
@@ -111,7 +118,8 @@ def commit_from_api(c):
     committer = commit.get("committer") or {}
     return {"oid": c.get("sha") or "", "message": commit.get("message") or "",
             "author_emails": [author.get("email")], "committer_email": committer.get("email"),
-            "committer_name": committer.get("name"), "committed_at": committer.get("date")}
+            "committer_name": committer.get("name"), "committed_at": committer.get("date"),
+            "parents": [parent.get("sha") for parent in c.get("parents") or []]}
 
 
 def read_commit_pages(path):
@@ -191,6 +199,17 @@ def ultrafix_label_expired(labelled_at, max_age_hours):
         return False
 
 
+def base_update_pattern(base):
+    """The message of a commit that only takes the target branch into the pull request branch.
+
+    K-11 and the author record both use this one definition (AJA-3789, AJA-6639).
+    """
+    target = re.escape(base)
+    return re.compile(
+        rf"^(Merge (remote-tracking )?branch '(origin/)?{target}'|Birleştir: origin/{target}(?=\s|,|$))"
+    )
+
+
 def decide(pr, settings, main_ci_red=False):
     """Return the single decision for one pull request. The first matching rule wins.
 
@@ -204,6 +223,7 @@ def decide(pr, settings, main_ci_red=False):
     labels = set(pr.get("labels") or [])
     checks = pr.get("checks") or []
     paths = pr.get("paths") or []
+    legacy = pr.get("legacy_rules", False)
     commits = pr.get("commits") or []
 
     # A merged or closed pull request has no work. GitHub reports UNKNOWN mergeability for it,
@@ -271,7 +291,7 @@ def decide(pr, settings, main_ci_red=False):
     if risky and pr.get("secops_at_head") is not True:
         return decision("K-09", "SecOps PR'ın son commit'ini inceler. Uygunsa onayı `secops_onay.py` aracıyla yazar.",
                         "SecOps", paths=risky[:5])
-    acceptance = pr.get("committer_acceptance")
+    acceptance = None if legacy else pr.get("committer_acceptance")
     # The caller started the script without the record variable. RTE cannot fix this (AJA-4366).
     if acceptance == "no_registry":
         return decision("K-22", "BIRLESTIRME_PR_KAYITLARI tanımlı değil. Betik yazar kaydını okuyamadı. "
@@ -289,10 +309,7 @@ def decide(pr, settings, main_ci_red=False):
     if settings["approval_label"] not in labels:
         return decision("K-10", "QA PR'ı dener. QA geçerse Committer inceler ve `%s` etiketini koyar." % settings["approval_label"], "QA, sonra Committer")
     labelled_at = pr.get("approval_labelled_at") or ""
-    target = re.escape(base)
-    base_update = re.compile(
-        rf"^(Merge (remote-tracking )?branch '(origin/)?{target}'|Birleştir: origin/{target}(?=\s|,|$))"
-    )
+    base_update = base_update_pattern(base)
     later = [
         commit for commit in commits
         if (commit.get("committed_at") or "") > labelled_at
@@ -308,15 +325,81 @@ def decide(pr, settings, main_ci_red=False):
     if in_propr and not protected and pr.get("propr_verdict") not in (None, "ready", "unavailable"):
         return decision("K-12", "Yazar ProPR'ın yazdığı nedeni giderir.", "Geliştirici", propr_verdict=pr.get("propr_verdict"))
     restores = bool(pr.get("restores_green_main"))
-    if main_ci_red and not restores and forward.get("verified") is not True:
+    allow_forward_fix = not legacy and forward.get("verified") is True
+    if main_ci_red and not restores and not allow_forward_fix:
         return {**(pr.get("revert_decision") or blocked_main(base)), **strict}
     # A verified revert can restore the target branch with scoped corrections.
     note = ("%s dalı kırmızı. Bu PR son yeşil içeriği temel alarak %s dalını onarır. " % (base, base)) if main_ci_red and restores else ""
-    if not in_propr or protected or (main_ci_red and forward.get("verified")):
-        return decision("K-14", note + "Committer PR'ı gh ile birleştirir.", "Committer", command=merge_command, **strict)
+    one_step = " Committer birleşme adımındaki beş işi tek çalışmada sırayla yapar."
+    pr = {**pr, "board_repository": is_board_repository(pr["repo"], settings)}
+    gh_merge = merge_steps(pr, base, "Committer PR'ı birleştirir: `gh pr merge %s -R %s --merge --match-head-commit <son commit>`. "
+                           "Dal 1. işte güncellenmediyse son commit %s olur." % (pr["number"], pr["repo"], pr.get("head") or ""))
+    if not in_propr or protected or (main_ci_red and allow_forward_fix):
+        return decision("K-14", note + "Committer PR'ı gh ile birleştirir." + one_step, "Committer",
+                        command=merge_command, steps=gh_merge, **strict)
     if settings.get("propr_merge_access") != "ready":
-        return decision("K-15", note + "Committer PR'ı gh ile birleştirir. ProPR'ın birleştirme erişimi henüz bağlı değil.", "Committer", command=merge_command)
-    return decision("K-13", note + "Committer birleştirmeyi ProPR'a yaptırır.", "Committer", tool="ProPR")
+        return decision("K-15", note + "Committer PR'ı gh ile birleştirir. ProPR'ın birleştirme erişimi henüz bağlı değil." + one_step,
+                        "Committer", command=merge_command, steps=gh_merge)
+    return decision("K-13", note + "Committer birleştirmeyi ProPR'a yaptırır." + one_step, "Committer", tool="ProPR",
+                    steps=merge_steps(pr, base, "Committer PR'ı birleştirir. Birleştirmeyi ProPR yapar."))
+
+
+def merge_steps(pr, base, merge_work):
+    """The single merge step of K-13, K-14 and K-15 (AJA-6318).
+
+    Nothing is opened after the merge. The Committer does all five tasks in one run.
+    """
+    repo, number = pr["repo"], pr["number"]
+    return [
+        "Committer dalı `git merge origin/%s` ile günceller ve gönderir. Dal güncelse bu iş atlanır. "
+        "Çakışma çıkarsa Committer durur ve PR yazara döner (K-02)." % base,
+        "Committer birleşmiş hâlin CI sonucunun yeşil olduğunu denetler: "
+        "`gh pr checks %s --repo %s --watch --fail-fast`. Sonuç kırmızıysa Committer durur ve PR yazara döner (K-03)."
+        % (number, repo),
+        merge_work,
+        "Committer %s dalının CI sonucunu denetler. Komut birleşme commit'inin bütün denetimleri bitene kadar bekler: "
+        "`python3 -I %s ana-ci %s --pr %s`. Sonuç kırmızıysa Committer geri alma PR'ı açar (K-16). "
+        "Sonuç bilinmiyorsa Committer komutu yeniden çalıştırır." % (base, TOOL_PATH, repo, number),
+        "Committer sürüm notu satırını aynı çalışmada ekler. Bu iş için ayrı iş açılmaz." + board_record(pr),
+    ]
+
+
+TOOL_PATH = "/Users/w6x/Documents/metaops/birlestirme/pr_karar.py"
+# Same line as the product check (atonota/corecore PR #227, AJA-6306).
+REQUIREMENT_LINE = re.compile(r"Gereksinim:[ \t]+(?:(G-[0-9]+)|yok,[ \t]+(\S.*))")
+
+
+def requirement_line(body):
+    """Requirement ids and the "yok" reason from the PR description."""
+    ids, reason = [], None
+    for line in (body or "").splitlines():
+        match = REQUIREMENT_LINE.fullmatch(line.strip())
+        if match and match.group(1):
+            ids.append(match.group(1))
+        elif match and reason is None:
+            reason = match.group(2).strip()
+    return ids, (None if ids else reason)
+
+
+def is_board_repository(repo, settings):
+    repo = (repo or "").lower()
+    repo = settings.get("repository_aliases", {}).get(repo, repo)
+    return repo in {name.lower() for name in settings.get("board_repositories", ())}
+
+
+def board_record(pr):
+    """P-1: the board record of a product PR is part of the fifth task (AJA-6303 D)."""
+    if not pr.get("board_repository"):
+        return ""
+    ids, reason = requirement_line(pr.get("body"))
+    if ids:
+        return (" Committer pano kaydını da aynı çalışmada yazar. Ayrı iş açılmaz. Pano frappesetup deposundaki "
+                "`src/data/task-board.json` dosyasıdır. Gereksinim: %s. Kalem \"Bitti\" olursa kanıt birleşme commit'i "
+                "ve depoda var olan test dosyasıdır. Kanıt yoksa kalem \"Sürüyor\" kalır." % ", ".join(ids))
+    if reason:
+        return " Pano kaydı yazılmaz. PR gereksinim bağı taşımaz. Neden: %s." % reason
+    return (" PR açıklamasında geçerli \"Gereksinim:\" satırı yok. Pano kaydı yazılmaz. "
+            "Committer bu birleşmeyi gereksinim bağı olmayan birleşme olarak sayar.")
 
 
 def stale_copy_decision(status):
@@ -440,15 +523,49 @@ def base_is_red(repo, base="main"):
     head = branch["commit"]["sha"]
     if not SHA.fullmatch(head):
         raise ValueError("Hedef dalın commit kodu geçersiz.")
-    checks = commit_checks(repo, head)
+    return {"red": True, "green": False}.get(ci_state(commit_checks(repo, head)))
+
+
+def ci_state(checks):
+    """red, green, pending (not started or running) or unknown for one commit."""
     outcomes = {(run["conclusion"] or "").upper() for run in checks}
     if outcomes & FAILED:
-        return True
-    if not outcomes or any(run["status"] != "completed" for run in checks) or "SUCCESS" not in outcomes:
-        return None
-    if not outcomes <= {"SUCCESS", "SKIPPED", "NEUTRAL"}:
-        return None
-    return False
+        return "red"
+    if not checks or any(run["status"] != "completed" for run in checks):
+        return "pending"
+    if "SUCCESS" not in outcomes or not outcomes <= {"SUCCESS", "SKIPPED", "NEUTRAL"}:
+        return "unknown"
+    return "green"
+
+
+def main_ci_after_merge(repo, number, limit=540, pause=15):
+    """Fourth task of the merge step: wait for every check of the merge commit.
+
+    0 green, 1 red, 2 unknown. The newest run on the branch is not used: it may
+    belong to the commit before the merge.
+    """
+    view = gh("pr", "view", str(number), "-R", repo, "--json", "state,mergeCommit,baseRefName")
+    sha = (view.get("mergeCommit") or {}).get("oid") or ""
+    if view.get("state") != "MERGED" or not SHA.fullmatch(sha):
+        print("PR #%s birleşmemiş ya da birleşme commit'i okunamadı. Sonuç bilinmiyor." % number)
+        return 2
+    base = view.get("baseRefName") or "main"
+    deadline = time.monotonic() + limit
+    while True:
+        try:
+            state = ci_state(commit_checks(repo, sha))
+        except READ_ERRORS:
+            state = "pending"
+        if state == "green":
+            print("%s dalı yeşil. Birleşme commit'i %s denetimlerini geçti." % (base, sha[:8]))
+            return 0
+        if state == "red":
+            print("%s dalı kırmızı. Birleşme commit'i %s denetimde kaldı. Committer geri alma PR'ı açar (K-16)." % (base, sha[:8]))
+            return 1
+        if state == "unknown" or time.monotonic() >= deadline:
+            print("Birleşme commit'i %s denetimleri bitmedi ya da okunamadı. Sonuç bilinmiyor." % sha[:8])
+            return 2
+        time.sleep(pause)
 
 
 def main_is_red(repo):
@@ -639,7 +756,7 @@ TEST_PATHS = ("tests/**", "**/tests/**", "**/test/**", "test/**", "test_*.py",
               "**/test_*.py", "*.test.*", "*.spec.*", "**/*.test.*", "**/*.spec.*")
 
 
-def agent_comment_has_provenance(api, token, item):
+def agent_comment_has_provenance(item, read_run):
     if item.get("authorUserId"):
         return False
     delegate = item.get("onBehalfOfUserId")
@@ -649,19 +766,7 @@ def agent_comment_has_provenance(api, token, item):
     if delegate != "local-board" or not isinstance(run_id, str) or not re.fullmatch(
             r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", run_id):
         return False
-    request = urllib.request.Request(
-        f"{api.rstrip('/')}/api/heartbeat-runs/{run_id}",
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=5) as response:
-            run = json.load(response)
-    except urllib.error.HTTPError as error:
-        if error.code == 404:
-            return False
-        raise
-    except ValueError:
-        return False
+    run = read_run(run_id)
     if not isinstance(run, dict):
         return False
     # A run can post a marker on an issue other than the one that started it.
@@ -669,9 +774,37 @@ def agent_comment_has_provenance(api, token, item):
             and run.get("agentId") == item["authorAgentId"])
 
 
-def committer_acceptance(api, token, company, issue, repo, number, head, teams, author=None):
-    """Accept only an exact comment by an authenticated agent from the other team."""
-    if not SHA.fullmatch(head) or not re.fullmatch(r"[a-zA-Z0-9-]+", issue):
+def read_heartbeat_run(api, token, run_id):
+    request = urllib.request.Request(
+        f"{api.rstrip('/')}/api/heartbeat-runs/{run_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+    except ValueError:
+        return None
+
+
+def marker_repository_names(repo):
+    current = REPOSITORY_RENAMES.get(repo, repo)
+    return [current, *(old for old, new in REPOSITORY_RENAMES.items() if new == current)]
+
+
+def committer_acceptance(api, token, company, issue, repo, number, head, teams, author=None,
+                         author_head=None):
+    """Accept only an exact comment by an authenticated agent from the other team.
+
+    `author_head` is the commit the author line names. It differs from `head` only when every
+    later commit takes the target branch and changes nothing else (AJA-6639).
+    """
+    author_head = head if author_head is None else author_head
+    if (not SHA.fullmatch(head) or not SHA.fullmatch(author_head)
+            or not re.fullmatch(r"[a-zA-Z0-9-]+", issue)):
         return "unknown"
     request = urllib.request.Request(
         f"{api.rstrip('/')}/api/issues/{issue}/comments",
@@ -680,11 +813,12 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
     team_of = {agent: team for team, agents in teams.items() for agent in agents}
     if len(team_of) != sum(map(len, teams.values())):
         return "unknown"
-    current_repo = REPOSITORY_RENAMES.get(repo, repo)
-    marker_repos = [current_repo]
-    marker_repos.extend(old for old, new in REPOSITORY_RENAMES.items() if new == current_repo)
-    repo_pattern = "|".join(re.escape(name) for name in marker_repos)
+    repo_pattern = "|".join(re.escape(name) for name in marker_repository_names(repo))
     marker = re.compile(rf"(PR-YAZAR|PR-KABUL) (?:{repo_pattern})#{re.escape(str(number))} ([0-9a-f]{{40}})")
+
+    def read_run(run_id):
+        return read_heartbeat_run(api, token, run_id)
+
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
             comments = json.load(response)
@@ -694,11 +828,15 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
                     or item.get("deletedAt") or item["authorType"] != "agent"):
                 continue
             match = marker.fullmatch(item["body"].strip())
-            if match and agent_comment_has_provenance(api, token, item):
+            if match and agent_comment_has_provenance(item, read_run):
+                if author is not None and match[1] == "PR-YAZAR" and (
+                    not item.get("createdAt") or item["createdAt"] != item.get("updatedAt")
+                ):
+                    continue
                 records.append((item["authorAgentId"], *match.groups()))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return "unknown"
-    authors = {agent for agent, action, sha in records if action == "PR-YAZAR" and sha == head}
+    authors = {agent for agent, action, sha in records if action == "PR-YAZAR" and sha == author_head}
     if len(authors) != 1 or (author is not None and authors != {author}):
         return "unknown"
     author = authors.pop()
@@ -715,8 +853,18 @@ def committer_acceptance(api, token, company, issue, repo, number, head, teams, 
     return "missing" if any(action == "PR-KABUL" for _, action, _ in records) else "unknown"
 
 
+def data_file_path(variable):
+    path = os.environ.get(variable)
+    if path is None:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+        path = os.path.join(home, DEFAULT_DATA_FILES[variable])
+    if not os.path.isabs(path):
+        raise ValueError(f"{variable} requires an absolute path")
+    return path
+
+
 def trusted_registry():
-    with open(os.environ["BIRLESTIRME_PR_KAYITLARI"], encoding="utf-8") as source:
+    with open(data_file_path("BIRLESTIRME_PR_KAYITLARI"), encoding="utf-8") as source:
         return json.load(source)
 
 
@@ -744,6 +892,61 @@ def check_aliases(repo):
     return {}
 
 
+def comparison_entries(comparison, merge_base):
+    """Changed files of one GitHub comparison, keyed by path. A rename also lists its old path."""
+    files = comparison["files"]
+    # GitHub returns at most 300 files. At the limit, completeness is unknown.
+    if comparison["merge_base_commit"]["sha"] != merge_base or not isinstance(files, list) or len(files) >= 300:
+        raise ValueError("Dosya karşılaştırması eksik.")
+    entries = {}
+    for file in files:
+        entry = (file["status"], file["sha"], file.get("previous_filename"))
+        for path in {file["filename"], file.get("previous_filename") or file["filename"]}:
+            if entries.setdefault(path, entry) != entry:
+                raise ValueError("Dosya karşılaştırması tutarsız.")
+    return entries
+
+
+def takes_only_base(repo, base, previous, taken, merged):
+    """True when `merged` adds nothing but the target branch commit `taken` to `previous`.
+
+    The work of the branch must be the same before and after the merge, file by file. No file of
+    that work may also change on the target branch. A resolved conflict breaks one of the two.
+    """
+    root = f"repos/{repo}/compare"
+    if gh("api", f"{root}/{check_ref(base)}...{taken}")["ahead_by"] != 0:
+        return False  # The second parent is not on the target branch.
+    before = gh("api", f"{root}/{taken}...{previous}")
+    common = before["merge_base_commit"]["sha"]
+    own = comparison_entries(before, common)
+    kept = comparison_entries(gh("api", f"{root}/{taken}...{merged}"), taken)
+    arrived = comparison_entries(gh("api", f"{root}/{previous}...{taken}"), common)
+    return own == kept and not set(own) & set(arrived)
+
+
+def author_record_survives(pr, recorded):
+    """True when the recorded head is an ancestor of the pull request head and every commit
+    in between only takes the target branch (AJA-6639). Any doubt keeps K-18."""
+    try:
+        if not SHA.fullmatch(recorded) or not SHA.fullmatch(pr["head"]):
+            return False
+        base = pr.get("base", "main")
+        update = base_update_pattern(base)
+        commits = {commit["oid"]: commit for commit in pr.get("commits") or []}
+        merges, tip = [], pr["head"]
+        # Walk the first parents back to the recorded head. Nothing is read from GitHub here.
+        while tip != recorded:
+            commit = commits.pop(tip)
+            previous, taken = commit["parents"]
+            if not update.match(commit.get("message") or "") or not SHA.fullmatch(taken):
+                return False
+            merges.append((previous, taken, tip))
+            tip = previous
+        return all(takes_only_base(pr["repo"], base, *merge) for merge in merges)
+    except READ_ERRORS:
+        return False
+
+
 def paperclip_evidence(pr, settings):
     # The operator supplies the author/issue mapping independently of PR contents.
     if not os.environ.get("BIRLESTIRME_PR_KAYITLARI", "").strip():
@@ -753,13 +956,53 @@ def paperclip_evidence(pr, settings):
         author = record["author_agent_id"]
         if not isinstance(author, str) or not author:
             return "unknown"
+        # A branch update moves the head. The record stays valid when nothing else changed.
+        if record["head"] != pr["head"] and not author_record_survives(pr, record["head"]):
+            return "unknown"
         return committer_acceptance(
             os.environ["PAPERCLIP_API_URL"], os.environ["PAPERCLIP_API_KEY"],
             os.environ["PAPERCLIP_COMPANY_ID"], record["issue_id"],
             pr["repo"], pr["number"], pr["head"], settings["committer_teams"], author,
+            author_head=record["head"],
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return "unknown"
+
+
+def unique_entries(pairs):
+    entries = dict(pairs)
+    if len(entries) != len(pairs):
+        raise ValueError("Duplicate transition entry")
+    return entries
+
+
+def load_transition_list():
+    try:
+        with open(data_file_path("BIRLESTIRME_GECIS_LISTESI"), encoding="utf-8") as source:
+            entries = json.load(source, object_pairs_hook=unique_entries)
+        if isinstance(entries, dict) and all(
+            re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*", key)
+            and isinstance(sha, str) and SHA.fullmatch(sha)
+            for key, sha in entries.items()
+        ):
+            return entries
+    except (OSError, KeyError, ValueError):
+        pass
+    return {}
+
+
+def apply_paperclip_evidence(pr, settings, transition=None):
+    if transition is None:
+        transition = load_transition_list()
+    head = pr["head"]
+    pr["legacy_rules"] = bool(
+        isinstance(head, str) and SHA.fullmatch(head)
+        and transition.get(f"{pr['repo']}#{pr['number']}") == head
+    )
+    if not pr["legacy_rules"]:
+        pr["committer_acceptance"] = paperclip_evidence(pr, settings)
+        if pr["committer_acceptance"] == "accepted":
+            pr["qa_at_head"] = qa_at_head(pr)
 
 
 def weakens_checks(files, ci_inputs):
@@ -924,7 +1167,7 @@ def normalize(repo, raw, settings, token):
         "labels": labels, "checks": raw.get("statusCheckRollup") or [],
         "paths": pull_file_paths(repo, raw["number"], raw["headRefOid"]),
         "commits": [commit_from_api(c) for c in commits],
-        "approval_labelled_at": None, "propr_verdict": None,
+        "approval_labelled_at": None, "propr_verdict": None, "body": raw.get("body") or "",
     }
     ultrafix_label = settings.get("ultrafix_label")
     if (ultrafix_label in labels and is_propr_repository(repo, settings)
@@ -951,7 +1194,7 @@ def qa_at_head(pr):
         return False
 
 
-PR_FIELDS = "number,title,state,mergeCommit,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup"
+PR_FIELDS = "number,title,body,state,mergeCommit,headRefOid,baseRefName,isDraft,mergeable,mergeStateStatus,labels,statusCheckRollup"
 
 
 def main(argv=None):
@@ -962,6 +1205,12 @@ def main(argv=None):
         audit_parser.add_argument("--mode", help="rapor ya da durdur. Verilmezse kurallar.json değeri kullanılır.")
         audit_args = audit_parser.parse_args(argv[1:])
         return audit(audit_args.commits, audit_args.mode)
+    if argv[:1] == ["ana-ci"]:
+        ci_parser = argparse.ArgumentParser(prog="pr_karar.py ana-ci", description="Birleşme commit'inin bütün denetimlerini bekler.")
+        ci_parser.add_argument("repo", help="owner/repo")
+        ci_parser.add_argument("--pr", type=int, required=True, help="birleşmiş PR")
+        ci_args = ci_parser.parse_args(argv[1:])
+        return main_ci_after_merge(ci_args.repo, ci_args.pr)
     parser = argparse.ArgumentParser(description="Açık PR'lar için tek karar verir.")
     parser.add_argument("repo", help="owner/repo")
     parser.add_argument("--pr", type=int, help="yalnız bu PR")
@@ -993,6 +1242,7 @@ def main(argv=None):
         raws = [fresh.get(r["number"], r) for r in raws]
     red_cache, green_by_base = {}, {}
     results = []
+    transition = load_transition_list()
     for raw in sorted(raws, key=lambda r: r["number"]):
         if (raw.get("state") or "OPEN") != "OPEN":
             # Merged or closed: no GitHub or Paperclip evidence is needed for "no work".
@@ -1016,9 +1266,7 @@ def main(argv=None):
             pr["behind"] = behind_base(args.repo, base, pr["head"])
         # K-09 needs the SecOps approval of the newest commit. Without the label nothing is read.
         pr["secops_at_head"] = secops_at_head(pr, settings["security_label"])
-        pr["committer_acceptance"] = paperclip_evidence(pr, settings)
-        if pr["committer_acceptance"] == "accepted":
-            pr["qa_at_head"] = qa_at_head(pr)
+        apply_paperclip_evidence(pr, settings, transition)
         result = decide(pr, settings, main_ci_red=red)
         if red is None and result["rule"] in {"K-13", "K-14", "K-15"}:
             result = decision("K-16", unverified_base_text(base), "Team SAFe RTE")
@@ -1031,8 +1279,9 @@ def main(argv=None):
             else:
                 if isinstance(restore, dict):
                     pr["revert_decision"] = restore
-                pr["forward_fix"] = forward_fix_evidence(
-                    pr, protected_ci_inputs(pr["repo"]), check_aliases(pr["repo"]))
+                if not pr["legacy_rules"]:
+                    pr["forward_fix"] = forward_fix_evidence(
+                        pr, protected_ci_inputs(pr["repo"]), check_aliases(pr["repo"]))
             result = decide(pr, settings, main_ci_red=red)
         if "strict" in pr.get("forward_fix", {}):
             result["strict"] = pr["forward_fix"]["strict"]
@@ -1054,6 +1303,8 @@ def report(results, as_json):
         for key in ("merge_commit", "command", "checks", "paths", "commit", "line", "limit", "propr_verdict"):
             if r.get(key):
                 print("    %s: %s" % (key, r[key] if isinstance(r[key], str) else ", ".join(map(str, r[key]))))
+        for n, step in enumerate(r.get("steps") or (), 1):
+            print("    %d. %s" % (n, step))
     print("Toplam %d PR. Kurallara dağılım: %s" % (len(results), ", ".join("%s=%d" % kv for kv in sorted(counts.items()))))
     return 0
 
