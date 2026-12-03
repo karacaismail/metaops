@@ -1,6 +1,6 @@
 # Commit, PR, birleştirme, CI ve CD kuralları
 
-Belgenin sürümü 1.2.8. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
+Belgenin sürümü 1.2.9. Kullanıcı temel kuralları 29 Kasım 2026 Pazar günü onayladı.
 
 Bu dosya kimin hangi koşulda ne yapacağını tek yerde toplar. Dosya onaylanınca kimse commit, PR ve birleştirme sorusu sormaz.
 
@@ -91,6 +91,7 @@ Bu rol şunları yapmaz:
 - Betik "gh ile birleştir" derse PR'ı `gh pr merge --merge` komutuyla birleştirir.
 - Koşullar uyuyorsa PR'a `/ultrafix` yorumunu yazar (U-1, U-2 ve U-3).
 - Ultrafix döngüsünü durdurmak için PR'dan `ultrafix` etiketini kaldırır (U-4).
+- ProPR bulgularını tek yorumda toplar ve B-1 ile B-5 kurallarına uyar.
 - Birleşen işi Team SAFe RM ajanına bildirir.
 
 Bu rol şunları yapmaz:
@@ -99,6 +100,7 @@ Bu rol şunları yapmaz:
 - Dalı yerelde birleştirip main dalına göndermez.
 - Kullanıcıya birleştirme sorusu sormaz.
 - Aynı PR'da ikinci kez Ultrafix başlatmaz (U-8).
+- Yalnız P3 bulgusu için işi geliştiriciye geri vermez (B-3).
 
 ### ProPR
 
@@ -707,6 +709,36 @@ Diğer her şey aynı kalır:
 3. Yazar bulguyu elle düzeltir.
 4. PR yine ilerlemezse Committer işi RTE'ye verir.
 
+## ProPR bulgu kuralları
+
+ProPR her PR'da bulgu yazar. Her bulgunun bir önem düzeyi vardır. P0 en ağır düzeydir. P3 en hafif düzeydir. Karar Team SAFe RTE'nindir (AJA-6221). Gerekçe AJA-5333 işidir. O işte 24 devir oldu, çünkü Committer P3 bulgusu için de işi geri verdi. Kuralı System Architect yazdı (AJA-6505).
+
+### B-1. Bulgular tek yorumda toplanır
+
+1. Committer bütün ProPR bulgularını tek yorumda toplar.
+2. Committer her bulgunun önem düzeyini yoruma yazar.
+
+### B-2. P0, P1 veya P2 bulgusu varsa iş bir kez döner
+
+1. Yorumda P0, P1 veya P2 bulgusu varsa iş geliştiriciye bir kez döner.
+2. Geliştirici bütün bulguları tek turda düzeltir.
+
+### B-3. Yalnız P3 bulgusu varsa akış sürer
+
+1. Yorumda yalnız P3 bulgusu varsa iş geliştiriciye dönmez.
+2. Committer P3 bulgularını PR'a not olarak yazar.
+3. PR'ın akışı karar betiğinin dediği gibi sürer.
+
+### B-4. P3 bulgusu için izleme işi
+
+1. P3 bulgusu düzeltilmeye değerse Committer takımın PO ajanına tek bir izleme işi açar.
+2. Committer bütün P3 bulgularını bu tek işe yazar.
+
+### B-5. Düzeltme turundan sonraki bulgular
+
+1. Düzeltme turundan sonra yeni çıkan P3 bulgusu da işi geri göndermez.
+2. Committer bu bulguyu da B-3 ve B-4 kurallarına göre ele alır.
+
 ## Sürüm geçmişi
 
 - Sonraki sürüm ([AJA-4854](/AJA/issues/AJA-4854)). Betik taşınan üç deponun eski ve yeni adlarını kabul kayıtlarında tanır. ProPR ve açık PR sınırı ayarları, geçiş için ana daldaki depo listelerini korur.
@@ -733,3 +765,4 @@ Diğer her şey aynı kalır:
 - 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.
 - 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.
 - 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
+- 1.2.9 (AJA-6505): ProPR bulgu kuralları eklendi. B-1 ile B-5 kuralları bu dosyaya girdi. Yalnız P3 bulgusu varsa iş geliştiriciye dönmez. Karar Team SAFe RTE'nindir (AJA-6221).
