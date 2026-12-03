@@ -71,20 +71,19 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: Paperclip ayrıştırıcısını kur
-        run: npm install --ignore-scripts --no-audit --no-fund --prefix "${RUNNER_TEMP}/paperclip-parser" @paperclipai/adapter-claude-local@2026.1117.0
+      # Kilit dosyası alt paketlerin sürümünü ve özetini sabitler (AJA-6605).
+      - name: Paperclip ayrıştırıcılarını kilit dosyasından kur
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix ci/paperclip-ayristirici
       - name: Havuz testlerini çalıştır
         env:
-          PAPERCLIP_CLAUDE_PARSE_JS: ${{ runner.temp }}/paperclip-parser/node_modules/@paperclipai/adapter-claude-local/dist/server/parse.js
+          PAPERCLIP_CLAUDE_PARSE_JS: ${{ github.workspace }}/ci/paperclip-ayristirici/node_modules/@paperclipai/adapter-claude-local/dist/server/parse.js
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           test -f "$PAPERCLIP_CLAUDE_PARSE_JS"
           python3 -B -m unittest discover -s claude-havuz/tests -v
-      - name: Paperclip Codex ayrıştırıcısını kur
-        run: npm install --ignore-scripts --no-audit --no-fund --prefix "${RUNNER_TEMP}/paperclip-codex-parser" @paperclipai/adapter-codex-local@2026.1117.0
       - name: Kota geçişi testlerini çalıştır
         env:
-          PAPERCLIP_CODEX_PARSE_JS: ${{ runner.temp }}/paperclip-codex-parser/node_modules/@paperclipai/adapter-codex-local/dist/server/parse.js
+          PAPERCLIP_CODEX_PARSE_JS: ${{ github.workspace }}/ci/paperclip-ayristirici/node_modules/@paperclipai/adapter-codex-local/dist/server/parse.js
         run: |
           test -f "$PAPERCLIP_CODEX_PARSE_JS"
           python3 -I -B -m unittest discover -s paperclip/kota_gecisi/tests -v

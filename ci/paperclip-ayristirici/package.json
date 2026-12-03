@@ -1,0 +1,14 @@
+{
+  "name": "metaops-ci-paperclip-ayristirici",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CI tests read the Paperclip parsers from these packages. Install with npm ci --ignore-scripts.",
+  "license": "MIT",
+  "dependencies": {
+    "@paperclipai/adapter-claude-local": "2026.1117.0",
+    "@paperclipai/adapter-codex-local": "2026.1117.0"
+  },
+  "optionalDependencies": {
+    "fsevents": "2.3.3"
+  }
+}

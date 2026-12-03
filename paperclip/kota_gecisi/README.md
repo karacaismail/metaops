@@ -8,6 +8,9 @@ Kota geçişi şu demektir: Bir hesap dolunca iş başka hesapla sürer.
 
 - Testleri yalnız ayrı bir Paperclip kopyasında çalıştırın.
 - Canlı Paperclip'e dokunmayın. Canlı adres `http://127.0.0.1:3100` adresidir. Testler bu adresi reddeder.
+- Adresi `http://127.0.0.1:<port>` biçiminde yazın. Örneğin `http://127.0.0.1:3101` yazın.
+- Adrese yol, soru işareti ya da başka ek yazmayın. Testler böyle adresi reddeder.
+- Adresi `kopya_adresi.py` denetler. Kopya testleri ve `olcum.py` aynı denetimi kullanır.
 - Kurulu Paperclip dosyalarını değiştirmeyin. Testler bu dosyaları yalnız okur.
 - Gerçek sağlayıcı kullanmayın. Sağlayıcıyı `sahte_codex.py` taklit eder.
 
@@ -17,6 +20,7 @@ Kota geçişi şu demektir: Bir hesap dolunca iş başka hesapla sürer.
 | --- | --- |
 | `sahte_codex.py` | Codex'i taklit eder. İstenirse yorum yazar ya da commit atar. Sonra kota hatası verir. |
 | `olcum.py` | Üç ölçüyü sayar. |
+| `kopya_adresi.py` | Adresi denetler. Canlı Paperclip adresini reddeder. |
 | `kurulu_kod.mjs` | Kurulu Paperclip kodunu okur. İzin çevirisini ve havuz kurallarını raporlar. |
 | `tests/` | Hızlı testler. GitHub CI bu testleri çalıştırır. |
 | `kopya_testleri/` | Ayrı kopya ve kurulu kod isteyen testler. CI bu testleri çalıştırmaz. |
@@ -30,6 +34,8 @@ Kota geçişi şu demektir: Bir hesap dolunca iş başka hesapla sürer.
 | `bekleme_kaydi` | Kota yüzünden bekleyen çalışma sayısıdır. |
 | `izin_ihlali` | İzni ajan ayarından farklı olan çalışma sayısıdır. |
 | `yinelenen_islem` | İki kez yapılan yorum ya da commit sayısıdır. |
+
+`olcum.py` betiği `--api` ile çalışınca çalışmanın gerçek iznini okuyamaz. Betik o zaman `izin_ihlali` için `olculmedi` yazar. Bu durumda çıkış kodu 1 olur. İzni kopya testleri ölçer.
 
 ## Hızlı testleri çalıştırma
 

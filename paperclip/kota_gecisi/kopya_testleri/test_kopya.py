@@ -25,15 +25,14 @@ PAKET = os.path.dirname(HERE)
 sys.path.insert(0, PAKET)
 
 import olcum  # noqa: E402
-
-CANLI_PORTLAR = (":3100",)
+from kopya_adresi import kopya_adresi  # noqa: E402
 
 
 def adres():
-    api = os.environ.get("KOTA_GECISI_API", "")
-    if not api.startswith("http://127.0.0.1:") or api.rstrip("/").endswith(CANLI_PORTLAR):
-        raise AssertionError("KOTA_GECISI_API ayri kopyayi gostermeli, canli Paperclip'i degil")
-    return api.rstrip("/")
+    try:
+        return kopya_adresi(os.environ.get("KOTA_GECISI_API", ""))
+    except ValueError:
+        raise AssertionError("KOTA_GECISI_API ayri kopyayi gostermeli, canli Paperclip'i degil") from None
 
 
 def api(yontem, yol, govde=None, basliklar=None):

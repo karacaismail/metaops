@@ -9,17 +9,25 @@ All three must be zero:
 Use it only against a separate Paperclip copy. Never against the live Paperclip.
   python3 -I -B olcum.py --dosya veri.json
   python3 -I -B olcum.py --api http://127.0.0.1:3101 --sirket <id> [--depo <folder>]
-The exit code is 0 when all three are zero, else 1.
+With --api the script cannot read the real permission of a run. It prints
+"olculmedi" for izin_ihlali then. The address must be http://127.0.0.1:<port>.
+The exit code is 0 when all three are measured and zero, else 1.
 """
 import argparse
 import collections
 import json
+import os
 import re
 import subprocess
 import sys
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves this folder out
+
+from kopya_adresi import kopya_adresi  # noqa: E402
+
 BEKLEME_KODLARI = ("provider_limit_wait", "ai_connection_pool_exhausted")
+OLCULMEDI = "olculmedi"
 ANAHTAR = re.compile(r"\[tekrar-anahtari: ([^\]]+)\]")
 
 
@@ -64,19 +72,22 @@ def _liste(veri, anahtar):
 
 
 def kopyadan_oku(api, sirket, depo):
-    if not api.startswith("http://127.0.0.1:") or api.rstrip("/").endswith(":3100"):
-        raise SystemExit("Olcum yalniz ayri kopyada yapilir. Canli Paperclip adresi kabul edilmez.")
+    try:
+        api = kopya_adresi(api)
+    except ValueError:
+        raise SystemExit("Olcum yalniz ayri kopyada yapilir. Canli Paperclip adresi kabul edilmez.") from None
     calismalar = _liste(_getir(api, "/api/companies/%s/heartbeat-runs?limit=500" % sirket), "runs")
     yorumlar = []
     for kayit in _liste(_getir(api, "/api/companies/%s/issues" % sirket), "issues"):
         yorumlar += _liste(_getir(api, "/api/issues/%s/comments" % kayit["id"]), "comments")
     return {"calismalar": calismalar, "yorumlar": yorumlar, "commitler": commit_konulari(depo) if depo else [],
-            "ajan_izni": {}, "baslatmalar": []}
+            "ajan_izni": None, "baslatmalar": None}  # the API does not give the real permission of a run
 
 
 def olc(veri):
     return {"bekleme_kaydi": bekleme_kaydi(veri["calismalar"]),
-            "izin_ihlali": izin_ihlali(veri["ajan_izni"], veri["baslatmalar"]),
+            "izin_ihlali": (OLCULMEDI if veri["baslatmalar"] is None
+                            else izin_ihlali(veri["ajan_izni"], veri["baslatmalar"])),
             "yinelenen_islem": yinelenen_islem(yorumlardan_islemler(veri["yorumlar"]), veri["commitler"])}
 
 

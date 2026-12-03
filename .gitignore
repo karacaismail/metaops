@@ -14,3 +14,5 @@ nobet-durum.json
 nobet-durum.json.tmp
 nobet.log
 .kilit
+# CI paket kurulumunun çıktısı depoya girmez.
+node_modules/
