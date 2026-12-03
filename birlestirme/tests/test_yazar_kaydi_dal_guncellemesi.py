@@ -1,6 +1,8 @@
 """The author record survives a commit that only takes the target branch (AJA-6639)."""
+from contextlib import redirect_stderr
 import io
 import json
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -228,7 +230,7 @@ class GeneratorKeepsRecord(unittest.TestCase):
             _, _, *rest = path.split("/")
             return {"comments": comments, "runs": [], "activity": [], "": issue}[rest[0] if rest else ""]
 
-        return pr_kayit_uret.build_records([(REPO, pr)], existing, "company", {"committer"}, read)
+        return pr_kayit_uret.build_records([(REPO, pr)], existing, "company", {"committer"}, read, freeze=False)
 
     def test_record_for_an_earlier_head_is_kept_without_a_transition_entry(self):
         record = {"issue_id": "AJA-1", "author_agent_id": "dev", "head": A}
@@ -243,11 +245,31 @@ class GeneratorKeepsRecord(unittest.TestCase):
         registry, _ = self.build({KEY: record}, comments)
         self.assertEqual(registry[KEY]["head"], B)
 
+    def test_open_pr_records_survive_without_current_claim(self):
+        path = Path(__file__).with_name("ornekler") / "aja-6856.json"
+        cases = json.loads(path.read_text(encoding="utf-8"))
+        for case in cases:
+            repo, pr, record = case["repo"], case["pr"], case["record"]
+            key = f"{repo}#{pr['number']}"
+            identifier = f"AJA-{pr['number']}"
+            responses = {}
+            if case["issue_available"]:
+                responses[f"issues/{identifier}"] = {
+                    "id": record["issue_id"], "identifier": identifier,
+                    "companyId": "company", "assigneeAgentId": "dev",
+                }
+                responses[f"issues/{record['issue_id']}/comments"] = []
+            with self.subTest(pr=key):
+                registry, transition = pr_kayit_uret.build_records(
+                    [(repo, pr)], {key: record}, "company", {"committer"}, responses.get,
+                )
+                self.assertEqual(registry, {key: record})
+                self.assertEqual(transition, {})
+
     def test_earlier_record_is_dropped_without_its_claim_or_with_another_author(self):
         record = {"issue_id": "AJA-1", "author_agent_id": "dev", "head": A}
         other = dict(claim("someone-else"), issueId="AJA-1")
         for existing, comments in (
-            ({KEY: record}, []),
             ({KEY: record}, [other]),
             ({KEY: dict(record, issue_id="AJA-2")}, [dict(claim(), issueId="AJA-1")]),
             ({KEY: dict(record, head="short")}, [dict(claim(), issueId="AJA-1")]),
@@ -255,7 +277,11 @@ class GeneratorKeepsRecord(unittest.TestCase):
             ({}, [dict(claim(), issueId="AJA-1")]),
         ):
             with self.subTest(existing=existing, comments=comments):
-                registry, transition = self.build(existing, comments)
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    registry, transition = self.build(existing, comments)
+                if existing:
+                    self.assertRegex(stderr.getvalue(), rf"{KEY}.*çıktıya alınmadı.*\S")
                 self.assertNotIn(KEY, registry)
                 self.assertEqual(transition, {})
 

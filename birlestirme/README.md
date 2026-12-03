@@ -265,7 +265,12 @@ Salt okunur erişim yoksa RTE en dar yetkiyi belirler.
 RTE, var olan kayıt dosyasını betiğe verir.
 İlk kullanımda RTE dosyayı `{}` ile başlatabilir.
 RTE, her çalıştırmada kapsamdaki bütün depoları verir.
-Betik yazar kayıtlarını baştan üretir.
+Betik açık PR'ların yazar kayıtlarını günceller.
+Son commit için geçerli yazar yorumu yoksa betik geçerli biçimdeki eski kaydı korur.
+Bağlı iş bilgisi eksikse betik yine eski kaydı korur.
+Eski commit için bulunan yazar yorumu kayıtla çelişirse betik kaydı siler.
+Betik açık PR'ın kaydını silerse PR numarasını ve nedeni ekrana yazar.
+Karar betiği korunan kaydı kullanmadan önce denetler.
 Betik `ci_inputs` ve `check_aliases` bölümlerini korur.
 
 ```bash

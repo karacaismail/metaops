@@ -1,0 +1,20 @@
+[
+  {
+    "repo": "atonota/safeboard",
+    "pr": {"number": 11, "head": {"sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "ref": "pc/AJA-11"}},
+    "record": {"issue_id": "issue-11", "author_agent_id": "dev", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    "issue_available": true
+  },
+  {
+    "repo": "atonota/safeboard",
+    "pr": {"number": 13, "head": {"sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "ref": "pc/AJA-13"}},
+    "record": {"issue_id": "issue-13", "author_agent_id": "dev", "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    "issue_available": false
+  },
+  {
+    "repo": "karacaismail/frappesetup",
+    "pr": {"number": 158, "head": {"sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "ref": "pc/AJA-158"}},
+    "record": {"issue_id": "issue-158", "author_agent_id": "dev", "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+    "issue_available": true
+  }
+]

@@ -110,6 +110,15 @@ def no_committer_work(read, linked, committers):
     return True
 
 
+def valid_record(record):
+    return (
+        isinstance(record, dict)
+        and all(isinstance(record.get(field), str) and record[field]
+                for field in ("head", "issue_id", "author_agent_id"))
+        and bool(SHA.fullmatch(record["head"]))
+    )
+
+
 def build_records(pulls, existing, company, committers, read, *, freeze=True):
     registry = {key: existing[key] for key in ("ci_inputs", "check_aliases") if key in existing}
     transition = {}
@@ -118,15 +127,26 @@ def build_records(pulls, existing, company, committers, read, *, freeze=True):
         return read(f"heartbeat-runs/{run_id}")
 
     for repo, pr in pulls:
+        key = f"{repo}#{pr['number']}"
+        earlier = existing.get(key)
+
+        def report_removal(reason):
+            if not freeze and key in existing:
+                print(f"{key} kaydı yeni çıktıya alınmadı. {reason}", file=sys.stderr)
+
         head = pr["head"]["sha"]
         if not SHA.fullmatch(head):
+            report_removal("PR'ın son commit kodu geçersiz.")
             continue
-        key = f"{repo}#{pr['number']}"
         marker_keys = {f"{name}#{pr['number']}" for name in marker_repository_names(repo)}
         identifiers = set(ISSUE.findall(pr.get("body") or ""))
         identifiers.update(ISSUE.findall(pr["head"]["ref"]))
         linked = [read_issue(read, identifier, company) for identifier in sorted(identifiers)]
         if not linked or any(issue is None for issue, _ in linked):
+            if valid_record(earlier):
+                registry[key] = earlier
+            else:
+                report_removal("Eski kayıt geçersiz. Bağlı iş bilgisi eksik.")
             continue
 
         def authors_at(sha):
@@ -137,25 +157,32 @@ def build_records(pulls, existing, company, committers, read, *, freeze=True):
             return found
 
         authors = authors_at(head)
-        # A branch update moves the head and the author writes no new line. The earlier record
-        # stays in the file. pr_karar.py decides whether that record still holds (AJA-6639).
-        earlier = existing.get(key)
-        earlier_head = earlier.get("head") if isinstance(earlier, dict) else None
-        kept = not authors and isinstance(earlier_head, str) and bool(SHA.fullmatch(earlier_head))
-        if kept:
-            authors = authors_at(earlier_head)
-            if set(authors) != {(earlier.get("author_agent_id"), earlier.get("issue_id"))}:
+        kept = not authors and valid_record(earlier)
+        if kept and earlier["head"] != head:
+            authors = authors_at(earlier["head"])
+            if authors and set(authors) != {(earlier["author_agent_id"], earlier["issue_id"])}:
+                report_removal("Eski commit için bulunan yazar yorumu kayıtla çelişiyor.")
                 continue
+        if not authors:
+            if kept:
+                # The decision script validates preserved evidence at use time.
+                registry[key] = earlier
+            else:
+                report_removal("Eski kayıt geçersiz. Son commit için yazar yorumu yok.")
+            continue
         if len(authors) != 1:
+            report_removal("Son commit için birden çok yazar kaydı bulundu.")
             continue
         (author, issue_id), comment_times = next(iter(authors.items()))
         issue = next(issue for issue, _ in linked if issue["id"] == issue_id)
         if issue["assigneeAgentId"] != author and not has_assignment_at_or_before(
             read, issue, author, comment_times,
         ):
+            report_removal("Yazarın bağlı işi taşıdığı doğrulanamadı.")
             continue
-        registry[key] = {"issue_id": issue_id, "author_agent_id": author,
-                         "head": earlier_head if kept else head}
+        registry[key] = earlier if kept else {
+            "issue_id": issue_id, "author_agent_id": author, "head": head,
+        }
         if not kept and freeze and author not in committers and no_committer_work(read, linked, committers):
             transition[key] = head
     return registry, transition
