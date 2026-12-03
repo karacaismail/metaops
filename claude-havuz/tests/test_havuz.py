@@ -899,8 +899,112 @@ class GeminiFallback(PoolFixture):
         self.assertEqual(len(self.transitions.read_text().splitlines()), 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_reports_once_with_human_confirmation(self):
+        self.check_full_pool_report(lose_response=False)
+
+    def test_recovers_issue_after_lost_create_response(self):
+        self.check_full_pool_report(lose_response=True)
+
+    def check_full_pool_report(self, lose_response):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from threading import Thread
+
+        requests = []
+
+        class Paperclip(BaseHTTPRequestHandler):
+            def respond(self, value):
+                assert self.headers.get("Authorization") == "Bearer fixture-key"
+                data = json.dumps(value).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                if self.path.endswith("/agents"):
+                    self.respond([{"id": "fixture-rte", "name": "Team SAFe RTE"}])
+                else:
+                    self.respond([dict(requests[0][1], id="fixture-escalation")])
+
+            def do_POST(self):
+                payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                requests.append((self.path, payload))
+                if not self.path.endswith("/issues") or not lose_response:
+                    self.respond({"id": "fixture-escalation"})
+                # Simulate the server committing the issue and losing the response.
+
+            do_PATCH = do_POST
+
+            def log_message(self, *_args):
+                pass
+
+        for account in ("02", "03", "04", "05", "06"):
+            self.mark(account)
+        self.mark("01", 60)
+        codex_reset = int(time.time()) + 1200
+        codex_probe = Path(self.root, "codex-02-availability.json")
+        if lose_response:
+            Path(self.dir, "durum", "codex-02.dolu").write_text(str(codex_reset))
+        else:
+            codex_probe.write_text(json.dumps({
+                "state": "subscription_wait",
+                "windows": {"primary": {"usedPercent": 100, "resetsAt": codex_reset}},
+            }))
+        with HTTPServer(("127.0.0.1", 0), Paperclip) as server:
+            worker = Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                env = {
+                    "CLAUDE_HAVUZ_HESAPLAR": "01 02 03 04 05 06",
+                    "CLAUDE_HAVUZ_01": "1",
+                    "PAPERCLIP_COMPANY_ID": "fixture-company",
+                    "PAPERCLIP_API_KEY": "fixture-key",
+                    "PAPERCLIP_API_URL": "http://127.0.0.1:%s" % server.server_port,
+                    "FAKE_AGY_SCENARIO": "quota_unknown",
+                    "CLAUDE_HAVUZ_CODEX_02": str(codex_probe),
+                }
+                if not lose_response:
+                    first = self.run_gemini(extra=env)
+                    self.assertEqual(len(requests), 3)
+                else:
+                    first = None
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    runs = list(executor.map(lambda _: self.run_gemini(extra=env), range(2)))
+                for run in ([first] if first else []) + runs:
+                    self.assertEqual(run.returncode, 1)
+                    self.assertEqual(run.stdout.count("hit your limit"), 1)
+                    reset = datetime.fromtimestamp(codex_reset, ZoneInfo(TZ))
+                    expected = reset.strftime("%I:%M%p").lstrip("0").lower().replace(":00", "")
+                    self.assertIn(f"resets {expected} ({TZ})", run.stdout)
+            finally:
+                server.shutdown()
+                worker.join()
+        log_path = Path(self.dir, "havuz.log")
+        if log_path.exists():
+            log_path.unlink()
+        unavailable = self.run_gemini(extra=dict(env, PAPERCLIP_COMPANY_ID="other-company"))
+        self.assertEqual(unavailable.returncode, 1)
+        self.assertEqual(unavailable.stdout.count("hit your limit"), 1)
+        log = log_path.read_text()
+        self.assertIn("Paperclip bildirimi gönderilemedi", log)
+        self.assertNotIn("fixture-key", log)
+        self.assertEqual(len(requests), 3)
+        (issue_path, issue), (card_path, card), (assign_path, assignment) = requests
+        self.assertEqual(issue_path, "/api/companies/fixture-company/issues")
+        self.assertEqual(issue["title"], "Engel: bütün hesaplar dolu")
+        self.assertEqual(issue["priority"], "critical")
+        self.assertEqual(issue["status"], "backlog")
+        self.assertEqual(assign_path, "/api/issues/fixture-escalation")
+        self.assertEqual(assignment, {"assigneeAgentId": "fixture-rte", "status": "todo"})
+        self.assertIn("En erken açılış saati", issue["description"])
+        self.assertIn("Gemini. Açılış saati bilinmiyor.", issue["description"])
+        self.assertIn("Bu çalışma için bekleyen iş sayısı 1.", issue["description"])
+        self.assertEqual(card_path, "/api/issues/fixture-escalation/interactions")
+        self.assertEqual(card["resolverPolicy"], "human_only")
+        for name in ("Claude 01", "Claude 02", "Claude 03", "Claude 04",
+                     "Claude 05", "Claude 06", "Codex 02", "Gemini"):
+            self.assertIn(name, issue["description"])
+            self.assertIn(name, card["payload"]["detailsMarkdown"])
 
 
 class HesapSiniri(PoolFixture):
@@ -1709,3 +1813,7 @@ class DenemeKipi(PoolFixture):
                 return fh.read()
         except OSError:
             return ""
+
+
+if __name__ == "__main__":
+    unittest.main()

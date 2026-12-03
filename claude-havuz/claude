@@ -82,6 +82,11 @@ earlier one-minute quota result (AJA-4435).
 Markers in <dir>/durum:
   NN.dolu            account-wide limit until <epoch>
   NN-<model>.dolu    model-specific limit until <epoch>
+  codex-02.dolu      Codex 02 quota reset <epoch>
+  gemini.dolu        Gemini quota reset <epoch>
+  doluluk.json       optional list of quota rows (or an object with "hesaplar")
+                     rows use saglayici, hesap, durum, acilis and dolu_modeller
+  hepsi-dolu.bildirildi  Paperclip issue and card receipt for the current period
   NN.giris           login broken until <epoch>
   NN.olcum           last weekly measurement (JSON: oran, yenilenme, durum, zaman)
   NN.olcumsuz        runs in a row without a measurement (L-5 accounts only)
@@ -131,7 +136,10 @@ import threading
 import time
 from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta
-from uuid import UUID
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from uuid import UUID, uuid4
 
 try:
     from zoneinfo import ZoneInfo
@@ -267,9 +275,12 @@ def oturum_hesabi(sid, adaylar):
 
 
 class Kilit:
+    def __init__(self, ad=".kilit"):
+        self.ad = ad
+
     def __enter__(self):
         os.makedirs(DURUM, exist_ok=True)
-        self.fh = open(os.path.join(DURUM, ".kilit"), "w")
+        self.fh = open(os.path.join(DURUM, self.ad), "w")
         fcntl.flock(self.fh, fcntl.LOCK_EX)
         return self
 
@@ -987,6 +998,205 @@ def gemini_oturumu_yaz(sid):
             pass
 
 
+def doluluk_oku():
+    try:
+        with open(os.path.join(DURUM, "doluluk.json")) as fh:
+            satirlar = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    if isinstance(satirlar, dict):
+        satirlar = satirlar.get("hesaplar")
+    if not isinstance(satirlar, list):
+        return {}
+
+    def epoch(deger):
+        return deger if type(deger) is int else zaman_epoch(deger) or 0
+
+    ozet = {}
+    for satir in satirlar:
+        if not isinstance(satir, dict):
+            continue
+        saglayici = satir.get("saglayici")
+        hesap = satir.get("hesap")
+        if saglayici == "claude" and hesap in HESAPLAR:
+            ad = hesap
+        elif saglayici == "codex" and hesap == "02":
+            ad = "codex-02"
+        elif saglayici == "gemini":
+            ad = "gemini"
+        else:
+            continue
+        if satir.get("durum") == "dolu":
+            ozet[ad] = epoch(satir.get("acilis"))
+        modeller = satir.get("dolu_modeller")
+        if saglayici == "claude" and isinstance(modeller, dict):
+            for model, acilis in modeller.items():
+                ozet["%s-%s" % (ad, model)] = epoch(acilis)
+    return ozet
+
+
+class PaperclipYonlendirmeYok(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Never forward a run credential to a redirect target.
+        return None
+
+
+def paperclip_kota_bildir(doluluk, acilis):
+    url = os.environ.get("PAPERCLIP_API_URL", "").rstrip("/")
+    anahtar = os.environ.get("PAPERCLIP_API_KEY")
+    sirket = os.environ.get("PAPERCLIP_COMPANY_ID")
+    is_id = os.environ.get("PAPERCLIP_TASK_ID")
+    calisma_id = os.environ.get("PAPERCLIP_RUN_ID")
+    if not (url and anahtar and sirket and is_id and calisma_id):
+        log("Paperclip bildirimi gönderilemedi. Çalışma bilgileri eksik.")
+        return
+
+    headers = {
+        "Authorization": "Bearer " + anahtar,
+        "Content-Type": "application/json",
+        "X-Paperclip-Run-Id": calisma_id,
+    }
+    opener = build_opener(PaperclipYonlendirmeYok())
+
+    def api(yol, veri=None, method=None):
+        govde = json.dumps(veri).encode() if veri is not None else None
+        with opener.open(Request(url + "/api" + yol, data=govde, headers=headers, method=method), timeout=3) as yanit:
+            return json.load(yanit)
+
+    saat = time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(acilis))
+    hesap_listesi = "\n".join(
+        "- %s. Açılış saati %s." % (
+            ad, time.strftime("%H:%M %Z", time.localtime(bitis)) if bitis else "bilinmiyor"
+        )
+        for ad, bitis in doluluk.items()
+    )
+    metin = (
+        "Bu iş orkestratörün kararını bekliyor.\n"
+        "Orkestratör, hesaplar açılana kadar işlerin nasıl ilerleyeceğine karar versin.\n"
+        "Bu çalışma için bekleyen iş sayısı 1.\n"
+        "En erken açılış saati %s.\n\n"
+        "Dolu hesaplar\n\n%s" % (saat, hesap_listesi)
+    )
+    yol = os.path.join(DURUM, "hepsi-dolu.bildirildi")
+    try:
+        with Kilit(".bildirim-kilit"):
+            try:
+                with open(yol) as fh:
+                    kayitlar = json.load(fh)
+            except (FileNotFoundError, ValueError):
+                kayitlar = {}
+            kayit = kayitlar.get(sirket, {})
+            api_sirket = "/companies/" + quote(sirket, safe="")
+            yeni = kayit.get("acilis", 0) <= simdi()
+            if yeni:
+                rte = next(ajan["id"] for ajan in api(api_sirket + "/agents")
+                           if ajan.get("name") == "Team SAFe RTE")
+                kayit = {"acilis": acilis, "rte": rte, "parent": is_id, "ref": uuid4().hex}
+                kayitlar[sirket] = kayit
+                bildirimi_yaz(yol, kayitlar)
+            if not kayit.get("id"):
+                isaret = "<!-- havuz-bildirim: %s -->" % kayit["ref"]
+                if yeni:
+                    try:
+                        is_kaydi = api(api_sirket + "/issues", {
+                            "title": "Engel: bütün hesaplar dolu",
+                            "description": metin + "\n\n" + isaret,
+                            "priority": "critical",
+                            "status": "backlog",
+                            "parentId": kayit["parent"],
+                        })
+                    except URLError as hata:
+                        reddedildi = (isinstance(hata, HTTPError)
+                                      and hata.code in (400, 401, 403, 404, 422, 429))
+                        if reddedildi or isinstance(hata.reason, ConnectionRefusedError):
+                            del kayitlar[sirket]
+                            bildirimi_yaz(yol, kayitlar)
+                        raise
+                else:
+                    # A lost POST response may hide a successful create. Search
+                    # the original parent's children before doing any other write.
+                    sorgu = api_sirket + "/issues?view=rows&parentIds=" + quote(kayit["parent"], safe="")
+                    satirlar = api(sorgu)
+                    is_kaydi = next(satir for satir in satirlar
+                                    if isaret in (satir.get("description") or ""))
+                kayit["id"] = is_kaydi["id"]
+                bildirimi_yaz(yol, kayitlar)
+            is_yolu = "/issues/" + quote(kayit["id"], safe="")
+            if not kayit.get("kart"):
+                api(is_yolu + "/interactions", {
+                    "kind": "request_confirmation",
+                    "resolverPolicy": "human_only",
+                    "continuationPolicy": "none",
+                    "idempotencyKey": "hepsi-dolu",
+                    "title": "Bütün hesaplar dolu",
+                    "payload": {
+                        "version": 1,
+                        "prompt": "Hesaplar açılınca bekleyen işe devam edilsin mi?",
+                        "detailsMarkdown": metin,
+                    },
+                })
+                kayit["kart"] = True
+                bildirimi_yaz(yol, kayitlar)
+            if not kayit.get("atandi"):
+                if kayit.get("atama_basladi"):
+                    mevcut = api(is_yolu)
+                    if mevcut.get("assigneeAgentId") == kayit["rte"]:
+                        kayit["atandi"] = True
+                        bildirimi_yaz(yol, kayitlar)
+                        return
+                    if mevcut.get("status") != "backlog" or mevcut.get("assigneeAgentId"):
+                        raise ValueError("Paperclip issue assignment changed")
+                kayit["atama_basladi"] = True
+                bildirimi_yaz(yol, kayitlar)
+                api(is_yolu, {"assigneeAgentId": kayit["rte"], "status": "todo"}, method="PATCH")
+                kayit["atandi"] = True
+                bildirimi_yaz(yol, kayitlar)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration):
+        log("Paperclip bildirimi gönderilemedi.")
+
+
+def bildirimi_yaz(yol, kayitlar):
+    with open(yol + ".tmp", "w") as fh:
+        json.dump(kayitlar, fh)
+    os.replace(yol + ".tmp", yol)
+
+
+def tum_kotalar(model_sirasi, l5, gemini_kota=None):
+    t = simdi()
+    ozet = doluluk_oku()
+
+    def kota(ad):
+        deger = ozet.get(ad)
+        return deger if type(deger) is int and deger > t else oku(ad + ".dolu")
+
+    adaylar = hesaplar(l5)
+    if not adaylar:
+        return None
+    doluluk = {}
+    for ad in adaylar:
+        model_acilis = min(kota("%s-%s" % (ad, model)) for model in model_sirasi)
+        acilis = max(kota(ad), model_acilis, olcum_acilisi(ad, l5, t))
+        if acilis <= t:
+            return None
+        doluluk["Claude " + ad] = acilis
+    for ad, etiket in (("codex-02", "Codex 02"), ("gemini", "Gemini")):
+        acilis = kota(ad)
+        if ad == "gemini" and gemini_kota is not None:
+            doluluk[etiket] = max(acilis if acilis > t else 0, gemini_kota)
+            continue
+        if acilis <= t:
+            return None
+        doluluk[etiket] = acilis
+    ilk_acilis = min(bitis for bitis in doluluk.values() if bitis > t)
+    for ad in HESAPLAR:
+        acilis = kota(ad)
+        if ad not in adaylar and acilis > t:
+            doluluk["Claude " + ad] = acilis
+    kota_satiri(ilk_acilis)
+    paperclip_kota_bildir(doluluk, ilk_acilis)
+    return 1
+
+
 @contextmanager
 def gemini_durum_yazimi():
     """Keep reporting write failures out of the Gemini result."""
@@ -997,7 +1207,7 @@ def gemini_durum_yazimi():
             log("GEMINI KOTA DURUMU YAZILAMADI")
 
 
-def gemini_calistir(args, claude_acilis, gemini_session=None):
+def gemini_calistir(args, claude_acilis, model_sirasi, l5, gemini_session=None):
     from gemini_kopru import UnsupportedClaudeOptions, command, translate
 
     cocuk = None
@@ -1029,12 +1239,15 @@ def gemini_calistir(args, claude_acilis, gemini_session=None):
             if saniye:
                 gemini_acilis = simdi() + saniye
                 with gemini_durum_yazimi():
-                    dolu_yaz("gemini.dolu", gemini_acilis)
+                    gemini_acilis = dolu_yaz("gemini.dolu", gemini_acilis)
             else:
                 with gemini_durum_yazimi(), Kilit():
                     if oku("gemini.dolu") <= simdi():
                         yaz("gemini.dolu", -time.time_ns())
                 gemini_acilis = claude_acilis
+            durum = tum_kotalar(model_sirasi, l5, gemini_kota=gemini_acilis if saniye else 0)
+            if durum is not None:
+                return durum
             kota_satiri(max(simdi() + 60, min(claude_acilis, gemini_acilis)))
             return 1
         if sonuc["is_error"] and not sonuc.get("session_id"):
@@ -1220,7 +1433,10 @@ def calis():
     if n is None:
         acilis = hepsi_dolu_bildir(model_sirasi, l5)
         if GEMINI:
-            return gemini_calistir(args, acilis, gemini_session)
+            durum = tum_kotalar(model_sirasi, l5)
+            if durum is not None:
+                return durum
+            return gemini_calistir(args, acilis, model_sirasi, l5, gemini_session)
         kota_satiri(acilis)
         return HEPSI_DOLU_KODU
 
@@ -1468,6 +1684,10 @@ def calistir(n, model, istenen, args, istem, model_sirasi, l5):
         sys.stdout.write("".join(tutulan))
         sys.stdout.flush()
     if normalize_quota:
+        if GEMINI:
+            durum = tum_kotalar(model_sirasi, l5)
+            if durum is not None:
+                return durum
         kota_satiri(en_erken_acilis(model_sirasi, l5))
     elif bekleyen_kota is not None:
         sys.stdout.write(bekleyen_kota)
