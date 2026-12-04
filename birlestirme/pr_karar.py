@@ -53,6 +53,24 @@ def path_matches(path, globs):
     return False
 
 
+def scoped_path_matches(path, entries):
+    """Match one changed path against the risky entries of a single repository.
+
+    `dir/` covers every file under that folder. `**/name` covers a file with that name in
+    any folder. Any other entry is one exact path. No other wildcard is read.
+    """
+    for entry in entries:
+        if entry.endswith("/"):
+            if path.startswith(entry):
+                return True
+        elif entry.startswith("**/"):
+            if path.rsplit("/", 1)[-1] == entry[3:]:
+                return True
+        elif path == entry:
+            return True
+    return False
+
+
 def is_propr_repository(repo, settings):
     return (repo or "").lower() in {name.lower() for name in settings["propr_repositories"]}
 
@@ -60,10 +78,10 @@ def is_propr_repository(repo, settings):
 def risky_changed_paths(paths, repo, settings):
     repo = (repo or "").lower()
     repo = settings.get("repository_aliases", {}).get(repo, repo)
-    exact_paths = set(settings.get("risky_paths_by_repository", {}).get(repo, ()))
+    scoped = settings.get("risky_paths_by_repository", {}).get(repo, ())
     return {
         path for path in paths
-        if path in exact_paths or path_matches(path, settings["risky_paths"])
+        if scoped_path_matches(path, scoped) or path_matches(path, settings["risky_paths"])
     }
 
 

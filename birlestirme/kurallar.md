@@ -375,6 +375,14 @@ K-09 ve K-21 aynı yolları denetler.
 - `apps/platform_core/platform_core/access/tests/test_report_rules.py`
 - `apps/platform_core/platform_core/access/test_link_search.py`
 - `apps/platform_core/platform_core/identity/tests/mobile_stub.py`
+- `deploy/jenkins/`
+- `deploy/opsbot/`
+
+Sonu `/` ile biten satır bir klasördür.
+Betik o klasörün altındaki bütün dosyaları riskli sayar.
+Örneğin `deploy/jenkins/Jenkinsfile` risklidir.
+Benzer adlı yol riskli değildir.
+Örneğin `deploy/jenkinsfile-old/x` riskli değildir.
 
 SecOps, izin listesi değişen dalın yerel kopyasını denetler.
 `CORECORE_KOPYA` değişkenine o kopyanın yolunu yazın.
@@ -386,6 +394,18 @@ CORECORE_KOPYA=/yerel/corecore python3 -I -B -m unittest discover -s birlestirme
 Yeni bir izinli dosya eksikse SecOps onay vermez.
 Yazar önce bu depodaki riskli yol listesini günceller.
 Yazar izin listesi değişikliğini ilk PR birleşince incelemeye sunar.
+
+#### Yalnız `karacaismail/metaops` deposunda riskli yollar
+
+Bu yollar ortak listeye ek olarak geçerlidir.
+
+- `**/outbox_pull.py`
+
+Başı `**/` ile başlayan satır bir dosya adıdır.
+Betik bu adı taşıyan dosyayı her klasörde riskli sayar.
+Örneğin `outbox_pull.py` ve `nobet/outbox_pull.py` risklidir.
+Benzer adlı dosya riskli değildir.
+Örneğin `outbox_pull.py.bak` riskli değildir.
 
 ### K-10
 
@@ -774,4 +794,5 @@ python3 -I birlestirme/pr_karar.py review <sahip/depo> --pr <numara>
 - 1.2.6 (AJA-5050): K-09 ve K-21 dosyanın eski yolunu da denetler. Listeye corecore için bir yol eklendi.
 - 1.2.7 (AJA-6318): "Birleşme adımı" bölümü eklendi. K-13, K-14 ve K-15 kararı beş işlik tek bir adım yazar. Committer dalı günceller, birleşmiş hâlin CI sonucunu denetler, PR'ı birleştirir, hedef dalın CI sonucunu denetler ve sürüm notu satırını ekler. Birleşmeden sonra ayrı iş açılmaz. Kaynak AJA-6303 işindeki T-3, T-4 ve T-7 kurallarıdır.
 - 1.2.8 (AJA-6318): Birleşme adımının 4. işi birleşme commit'inin bütün denetimlerini bekler. Komut `pr_karar.py ana-ci` komutudur. 5. iş ürün PR'larında pano kaydını da yazar. Kayıt PR'ın "Gereksinim:" satırından üretilir. Kaynak AJA-6303 işindeki P-1 kuralıdır.
+- 1.2.9 (AJA-6801): K-09 depoya özel riskli yol listesi genişledi. `atonota/corecore` listesine `deploy/jenkins/` ve `deploy/opsbot/` klasörleri eklendi. `karacaismail/metaops` listesine `**/outbox_pull.py` eklendi. Sonu `/` ile biten satır klasördür. Başı `**/` ile başlayan satır her klasördeki dosya adıdır. Kaynak AJA-6767 planındaki SB-40 bulgusudur.
 - 1.2.9 (AJA-7073): Review tur kuralları eklendi. R-1 kuralı `/review` turlarına tavan koyar. R-2 kuralı düzeltmeleri tek turda toplar. Betiğin `review` komutu yeni `/review` yorumunun yazılıp yazılmayacağını söyler. Karar Business Owner'ındır (AJA-7072).
