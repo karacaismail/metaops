@@ -245,6 +245,29 @@ class ForwardFix(unittest.TestCase):
                         "deletions": int(lines.startswith("-"))}
                 self.assertEqual(self.decide(changed=file, labels=["auto-merge", "secops-onay"])["rule"], "K-16")
 
+    def config_change(self, path, line):
+        file = {"filename": path, "status": "modified",
+                "patch": "@@ -1,0 +1 @@\n+" + line, "additions": 1, "deletions": 0}
+        return self.decide(changed=file, labels=["auto-merge", "secops-onay"])["rule"]
+
+    def test_ac15_root_conftest_change_is_not_forward_fix(self):
+        # AJA-3493: a root conftest.py can deselect every test without a skip marker.
+        self.assertEqual(self.config_change("conftest.py", "collect_ignore_glob = ['*']"), "K-16")
+
+    def test_ac15_test_config_change_is_not_forward_fix(self):
+        # AJA-3493: an added line without a bypass word must still hold the PR at K-16.
+        for path, line in (
+            ("pkg/conftest.py", "collect_ignore_glob = ['*']"),
+            ("pytest.ini", "addopts = -k nothing"),
+            ("pyproject.toml", "addopts = '-k nothing'"),
+            ("setup.cfg", "addopts = -k nothing"),
+            ("tox.ini", "commands = true"),
+            ("package.json", '"pretest": "exit 0",'),
+            ("Makefile", "test: ; true"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.config_change(path, line), "K-16")
+
     def test_ac12_incomplete_response(self):
         self.assertEqual(self.decide(incomplete=True)["rule"], "K-16")
         self.assertEqual(self.decide(ci_inputs=())["rule"], "K-16")
