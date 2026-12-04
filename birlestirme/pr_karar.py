@@ -40,6 +40,32 @@ PENDING = {"IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "REQUESTED"}
 MERGED_PULL_REQUEST = re.compile(r"^Merge pull request #\d+")
 
 
+def latest_checks(checks):
+    """Keep only the latest result of each check name in a statusCheckRollup list (AJA-7034).
+
+    GitHub keeps a cancelled older run next to the newer run of the same check. The REST
+    path already asks for `filter=latest`. A check is the workflow name plus the job name,
+    or the status context. A group with a missing start time keeps every result.
+    """
+    def key(check):
+        if check.get("context") is not None and check.get("name") is None:
+            return ("status", check.get("context"))
+        return ("run", check.get("workflowName") or "", check.get("name") or "")
+
+    groups = {}
+    for check in checks:
+        groups.setdefault(key(check), []).append(check)
+    keep = set()
+    for group in groups.values():
+        times = [check.get("startedAt") for check in group]
+        if len(group) == 1 or not all(isinstance(t, str) and t for t in times):
+            keep.update(id(check) for check in group)
+            continue
+        newest = max(times)
+        keep.update(id(check) for check in group if check.get("startedAt") == newest)
+    return [check for check in checks if id(check) in keep]
+
+
 def load_settings(path=RULES_FILE):
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)["settings"]
@@ -222,7 +248,7 @@ def decide(pr, settings, main_ci_red=False):
     if not safe_ref(base):
         return decision("K-06", "Hedef dalın adı geçersiz. Betik bu adı karar metnine yazmaz. PR RTE'ye gider.", "Team SAFe RTE")
     labels = set(pr.get("labels") or [])
-    checks = pr.get("checks") or []
+    checks = latest_checks(pr.get("checks") or [])
     paths = pr.get("paths") or []
     legacy = pr.get("legacy_rules", False)
     commits = pr.get("commits") or []

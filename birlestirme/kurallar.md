@@ -267,6 +267,8 @@ Bu kural şu koşulda çalışır:
 
 - En az bir denetim kırmızı.
 
+Betik her denetim adının yalnız en yeni sonucuna bakar. Örneğin GitHub eski koşuyu iptal eder ve yeni koşu yeşil biter. Bu durumda denetim yeşil sayılır (AJA-7034).
+
 Yazar hatayı aynı dalda düzeltir.
 
 Aynı commit'te denetim en çok 2 kez yeniden koşturulur.
