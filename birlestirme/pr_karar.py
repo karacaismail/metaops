@@ -27,7 +27,7 @@ import urllib.request
 from datetime import datetime
 
 DEFAULT_DATA_FILES = {
-    "BIRLESTIRME_PR_KAYITLARI": ".config/metaops/birlestirme/pr-kayitlari.json",
+    "BIRLESTIRME_PR_KAYITLARI": ".config/claude-denetim/birlestirme/pr-kayitlari.json",
     "BIRLESTIRME_GECIS_LISTESI": ".config/metaops/birlestirme/gecis-listesi.json",
 }
 

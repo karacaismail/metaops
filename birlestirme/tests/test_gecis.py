@@ -61,9 +61,11 @@ class DefaultPaths(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.base = Path(directory.name) / ".config/metaops/birlestirme"
         self.base.mkdir(parents=True)
+        self.registry_base = Path(directory.name) / ".config/claude-denetim/birlestirme"
+        self.registry_base.mkdir(parents=True)
         self.enter(patch("pwd.getpwuid", return_value=SimpleNamespace(pw_dir=directory.name)))
         self.enter(patch.dict("os.environ", {"HOME": "/trusted-path-test/fake-home"}, clear=True))
-        self.registry = self.base / "pr-kayitlari.json"
+        self.registry = self.registry_base / "pr-kayitlari.json"
         self.transition = self.base / "gecis-listesi.json"
 
     def enter(self, patcher):
@@ -80,6 +82,23 @@ class DefaultPaths(unittest.TestCase):
         self.transition.write_text(json.dumps({f"{REPO}#7": HEAD}), encoding="utf-8")
         self.assertEqual(pr_karar.trusted_registry(), {"example": "default"})
         self.assertEqual(self.rule(), "K-15")
+
+    def test_default_registry_is_the_shared_record_file(self):
+        # AJA-6474: without the variable the script must read the same file
+        # that agents pass in BIRLESTIRME_PR_KAYITLARI, not the old metaops copy.
+        stale = self.base / "pr-kayitlari.json"
+        stale.write_text('{"example": "stale"}', encoding="utf-8")
+        self.registry.write_text('{"example": "shared"}', encoding="utf-8")
+        self.assertEqual(
+            pr_karar.data_file_path("BIRLESTIRME_PR_KAYITLARI"), str(self.registry))
+        self.assertEqual(pr_karar.trusted_registry(), {"example": "shared"})
+        self.assertEqual(
+            pr_karar.data_file_path("BIRLESTIRME_GECIS_LISTESI"), str(self.transition))
+
+    def test_readme_documents_registry_default(self):
+        readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+        self.assertIn("~/.config/claude-denetim/birlestirme/pr-kayitlari.json", readme)
+        self.assertNotIn("~/.config/metaops/birlestirme/pr-kayitlari.json", readme)
 
     def test_environment_paths_take_precedence(self):
         self.registry.write_text('{"example": "default"}', encoding="utf-8")

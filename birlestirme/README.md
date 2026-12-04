@@ -209,7 +209,7 @@ python3 -I -m unittest discover -s birlestirme/tests
 
 RTE, sürümü devreye almadan önce açık PR'ların yazar kayıtlarını hazırlar.
 PR, bir dalı ana dala alma isteğidir.
-Betik varsayılan olarak `~/.config/metaops/birlestirme/pr-kayitlari.json` dosyasını okur.
+Betik varsayılan olarak `~/.config/claude-denetim/birlestirme/pr-kayitlari.json` dosyasını okur.
 RTE başka bir yol için `BIRLESTIRME_PR_KAYITLARI` değişkenini ayarlar.
 Başka bir yol verilirse bu yol kökten başlamalıdır.
 RTE dosyayı çalışma dalının dışında tutar.
