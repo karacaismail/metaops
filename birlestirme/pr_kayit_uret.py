@@ -355,6 +355,8 @@ def open_pulls(repos):
 
 
 def write_json(path, data, *, once=False):
+    if not once:
+        path = path.resolve()
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", dir=path.parent, delete=False,
     ) as temporary:

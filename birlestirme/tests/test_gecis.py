@@ -363,6 +363,27 @@ class GeneratorIO(unittest.TestCase):
         gh.assert_called_once_with("api", f"repos/{REPO}/pulls?state=open&per_page=100",
                                    "--paginate", "--slurp")
 
+    def test_registry_write_preserves_symlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target_directory = root / "registry"
+            target_directory.mkdir()
+            target = target_directory / "pr-kayitlari.json"
+            target.write_text("{}", encoding="utf-8")
+            path = root / "pr-kayitlari.json"
+            path.symlink_to(target.relative_to(root))
+            records = {f"{REPO}#7": HEAD}
+
+            with patch.object(
+                pr_kayit_uret.tempfile, "NamedTemporaryFile",
+                wraps=tempfile.NamedTemporaryFile,
+            ) as create_temporary:
+                pr_kayit_uret.write_json(path, records)
+
+            self.assertTrue(path.is_symlink())
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), records)
+            self.assertEqual(create_temporary.call_args.kwargs["dir"], target_directory.resolve())
+
     def test_transition_cannot_be_replaced(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "transition.json"
