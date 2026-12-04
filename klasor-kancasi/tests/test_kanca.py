@@ -416,6 +416,28 @@ class CodexKancasi(ClaudeKancasi):
         self.gecer(self.ajan, "Bash", {"command": "cat > not.md <<'EOF'\n*** Add File: %s/a.log\nEOF" % self.ev})
 
 
+    # AJA-5547: heredoc gövdesindeki apply_patch sözcüğü komut değildir.
+    def test_heredoc_govdesindeki_apply_patch_metni_gecer(self):
+        govde = ("Codex yamayı apply_patch ile verir.\n"
+                 "*** Begin Patch\n*** Add File: %s/a.log\n+x\n*** End Patch\n" % self.ev)
+        for arac, alan in (("Bash", "command"), ("shell", "command"),
+                           ("exec_command", "cmd"), ("local_shell", "command")):
+            for komut in ("cat > not.md <<'EOF'\n%sEOF\n" % govde,
+                          "cd %s && cat > not.md <<\"EOF\"\n%sEOF" % (self.calisma, govde)):
+                with self.subTest(arac=arac, komut=komut):
+                    self.gecer(self.ajan, arac, {alan: komut})
+        self.gecer(self.ajan, "shell", {"command": ["bash", "-lc", "cat > not.md <<'EOF'\n%sEOF" % govde]})
+
+    # AJA-5547: gövdede apply_patch geçse de gerçek apply_patch yaması denetlenir.
+    def test_govdesinde_apply_patch_gecen_gercek_yama_engellenir(self):
+        yama = ("*** Begin Patch\n*** Add File: %s/deneme.log\n+apply_patch\n*** End Patch\n" % self.ev)
+        self.engellenir(self.ajan, "Bash", {"command": "apply_patch <<'EOF'\n%sEOF\n" % yama})
+        self.engellenir(self.ajan, "shell", {"command": ["bash", "-lc", "apply_patch <<'EOF'\n%sEOF" % yama]})
+        self.engellenir(self.ajan, "shell", {"command": ["apply_patch", yama]})
+        self.engellenir(self.ajan, "exec_command",
+                        {"cmd": "cat > not.md <<'EOF'\nx\nEOF\napply_patch <<'EOF'\n%sEOF" % yama})
+
+
 # AJA-5288, SecOps B-1: kanca bozulursa ya da yoksa ajan durmaz.
 class KancaDayanikliligi(KancaCase):
     def kanca_kodu(self, argumanlar, girdi="{}"):

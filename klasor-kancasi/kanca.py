@@ -631,7 +631,8 @@ def hedefleri_bul(olay, denetim):
         komut = komut_metni(girdi)
         hedefler = bash_hedefleri(komut, cwd, denetim)
         # Codex apply_patch komutunu kabuktan da çağırır. Yama heredoc ya da argümandır.
-        if APPLY_PATCH.search(" ".join(metinler(girdi.get("command", girdi.get("cmd"))))):
+        # Heredoc gövdesindeki apply_patch sözcüğü komut değildir (AJA-5547).
+        if APPLY_PATCH.search(heredoc_govdesini_at(komut)):
             for metin in metinler(girdi):
                 hedefler.extend(denetim.yol(m, cwd) for m in PATCH_LINE.findall(metin))
         return hedefler

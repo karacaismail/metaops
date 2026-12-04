@@ -20,6 +20,7 @@ Kanca bu iki klasörün köküne yeni öğe açmayı durdurur. Öğe dosya ya da
 - Codex'in `cmd` ve `workdir` alanlarını da okur.
 - Codex'in `apply_patch` aracında `*** Add File:` ve `*** Move to:` satırlarını denetler.
 - Codex `apply_patch` komutunu kabuktan da çağırabilir. Kanca bu yamayı da denetler. Yama heredoc ile ya da `shell` dizisinde gelebilir.
+- Kanca `apply_patch` sözcüğünü heredoc gövdesinde aramaz. Örneğin `cat > not.md <<'EOF'` ile yazılan metinde bu sözcük geçebilir. Bu metin yama sayılmaz.
 - `sudo -u root touch ~/a` komutunda `root` değerini komut saymaz. Çalışan komut `touch` olur. `nice -n 5` ve `env -u AD` de böyle okunur.
 - `git init ~/depo` ve `git clone <adres> ~/depo` komutunun açacağı klasörü denetler. Klasör adı verilmezse adı adresten çıkarır. `git -C ~ init depo` biçimini de okur.
 - `unzip a.zip -d ~/cikti` komutunun klasörünü denetler.
