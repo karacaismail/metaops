@@ -240,6 +240,7 @@ class MainCiAfterMerge(unittest.TestCase):
         ticks = iter(clock or range(0, 10000, 15))
         out = io.StringIO()
         with patch.object(pr_karar, "gh", return_value=view) as github, \
+                patch.object(pr_karar, "workflow_runs_pending", return_value=False), \
                 patch.object(pr_karar, "commit_checks", side_effect=checks), \
                 patch.object(pr_karar.time, "sleep"), \
                 patch.object(pr_karar.time, "monotonic", side_effect=lambda: next(ticks)), \
@@ -259,6 +260,33 @@ class MainCiAfterMerge(unittest.TestCase):
         self.assertEqual(seen, [SHA_MERGED] * 3)
         github.assert_called_once_with("pr", "view", "7", "-R", "atonota/corecore", "--json", "state,mergeCommit,baseRefName")
         self.assertIn(SHA_MERGED[:8], out)
+
+    def test_waits_for_workflow_run_without_a_check(self):
+        repo = "atonota/corecore"
+        checks = [{"head_sha": SHA_MERGED, **run("success")}]
+        view = {"state": "MERGED", "mergeCommit": {"oid": SHA_MERGED}, "baseRefName": "main"}
+        for status in ("queued", "pending", "waiting", "requested", "in_progress"):
+            with self.subTest(status=status):
+                workflows = iter((status, "completed"))
+
+                def github(*args):
+                    if args[0] == "pr":
+                        return view
+                    if args[1] == f"repos/{repo}/actions/runs?head_sha={SHA_MERGED}&per_page=100":
+                        return {"total_count": 1, "workflow_runs": [
+                            {"head_sha": SHA_MERGED, "status": next(workflows)},
+                        ]}
+                    if args[1] == f"repos/{repo}/commits/{SHA_MERGED}/check-runs?filter=latest&per_page=100":
+                        return {"total_count": 1, "check_runs": checks}
+                    if args[1] == f"repos/{repo}/commits/{SHA_MERGED}/status?per_page=100":
+                        return {"sha": SHA_MERGED, "total_count": 0, "statuses": []}
+                    self.fail(f"Unexpected GitHub call: {args}")
+
+                with patch.object(pr_karar, "gh", side_effect=github), \
+                        patch.object(pr_karar.time, "sleep") as sleep, \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(pr_karar.main(["ana-ci", repo, "--pr", "7"]), 0)
+                sleep.assert_called_once_with(15)
 
     def test_red_merge_commit_fails(self):
         code, _, _, out = self.wait([[run(None, "in_progress"), run("failure")]])

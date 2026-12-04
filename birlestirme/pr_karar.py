@@ -600,8 +600,16 @@ def ci_state(checks):
     return "green"
 
 
+def workflow_runs_pending(repo, sha):
+    data = gh("api", f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100")
+    runs = data["workflow_runs"]
+    if data["total_count"] != len(runs) or any(run["head_sha"] != sha for run in runs):
+        raise ValueError("İş akışı koşusu kaydı eksik.")
+    return any(run["status"] != "completed" for run in runs)
+
+
 def main_ci_after_merge(repo, number, limit=540, pause=15):
-    """Fourth task of the merge step: wait for every check of the merge commit.
+    """Fourth task of the merge step: wait for workflow runs and checks of the merge commit.
 
     0 green, 1 red, 2 unknown. The newest run on the branch is not used: it may
     belong to the commit before the merge.
@@ -615,7 +623,10 @@ def main_ci_after_merge(repo, number, limit=540, pause=15):
     deadline = time.monotonic() + limit
     while True:
         try:
-            state = ci_state(commit_checks(repo, sha))
+            if workflow_runs_pending(repo, sha):
+                state = "pending"
+            else:
+                state = ci_state(commit_checks(repo, sha))
         except READ_ERRORS:
             state = "pending"
         if state == "green":
