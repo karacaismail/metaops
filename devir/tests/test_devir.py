@@ -90,6 +90,13 @@ class DevirTestBase(unittest.TestCase):
             {"id": issue, "identifier": identifier, "companyId": SIRKET, "assigneeAgentId": sahip},
         )
         self.fake.get_responses["/api/issues/%s/activity" % issue] = (200, olaylar)
+        self.fake.get_responses["/api/issues/%s/comments" % issue] = (
+            200, [{
+                "authorAgentId": sahip,
+                "body": "### Devir notu\n\nDevir bilgileri kayıtlı.",
+                "createdAt": zaman(0),
+            }],
+        )
 
     def calistir(self, *args, esikler=None):
         env = dict(os.environ)

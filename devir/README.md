@@ -1,9 +1,11 @@
 # Devir aracı
 
-Bu araç bir işi başka bir ajana verir. Araç önce iki kuralı denetler. Kurallar [AJA-6250](/AJA/issues/AJA-6250) kaydındadır.
+Bu araç bir işi başka bir ajana verir. Araç önce devir kurallarını denetler. Kurallar [AJA-6250](/AJA/issues/AJA-6250) kaydındadır.
 
 - **K-3, geri dönüş freni:** Aynı iş son 24 saatte aynı iki ajan arasında ikinci kez dönecekse araç devri reddeder.
 - **K-4, devir tavanı:** İş son 24 saatte 5 ya da daha çok kez el değiştirdiyse araç devri reddeder.
+
+- **D-1, devir notu:** Araç, işi bırakan ajanın yorumlarında `### Devir notu` başlığını arar. Başlık yorumun ilk satırında olmalıdır. Araç yorumları yalnız okur.
 
 Kural çiğnenmiyorsa araç tek bir `PATCH` isteği gönderir. İstekte yeni sahip ve devir yorumu birlikte gider. Yorumun son satırı `devir-araci: v1` olur.
 
@@ -15,9 +17,11 @@ Ajan işi şu komutla devreder:
 python3 -I /Users/w6x/Documents/metaops/devir/devir.py AJA-1234 --kime <ajan-id> --yorum dosya.md
 ```
 
-1. Devir yorumunu bir Markdown dosyasına yazın.
-2. Komutu çalışmanın son adımı yapın. Devir ajanın çalışmasını hemen keser. Bu, K-1 kuralının gereğidir.
-3. Komutun çıkış kodunu okuyun.
+1. İşe `### Devir notu` başlığıyla başlayan bir yorum ekleyin.
+   Notta biten ve kalan adımları yazın. Dalı, commit kodunu ve test sonucunu ekleyin. Sıradaki tek adımı yazın.
+2. Devir yorumunu bir Markdown dosyasına yazın.
+3. Komutu çalışmanın son adımı yapın. Devir ajanın çalışmasını hemen keser. Bu, K-1 kuralının gereğidir.
+4. Komutun çıkış kodunu okuyun.
 
 Çıkış kodları şunlardır:
 
